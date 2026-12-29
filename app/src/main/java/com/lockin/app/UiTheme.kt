@@ -30,7 +30,7 @@ import android.widget.TextView
 import kotlin.random.Random
 
 /**
- * Minimalistic matte-dark design system with 20 classic web & editorial fonts,
+ * Minimalistic matte-dark design system with 32 classic web & editorial fonts,
  * dynamic accent color theming (16 presets, Random Preset, custom HSV picker,
  * and ultra-slow Gradual Hue Shift anchored at the selected color), rounded pill & icon buttons,
  * and silky cubic-bezier animations (with global Animations ON/OFF toggle).
@@ -88,7 +88,7 @@ object UiTheme {
         val category: String
     )
 
-    // 20 classic web & editorial fonts (9 Serif, 10 Sans-Serif, 1 Monospace)
+    // 32 classic web & editorial fonts (9 Serif, 10 Sans-Serif, 1 Monospace)
     val fonts = listOf(
         // Serif
         FontChoice("times", "Times (Nimbus Roman)", "fonts/nimbus_roman_regular.otf", "fonts/nimbus_roman_bold.otf", "Serif"),
@@ -100,6 +100,11 @@ object UiTheme {
         FontChoice("liberationserif", "Liberation Serif", "fonts/liberation_serif_regular.ttf", "fonts/liberation_serif_bold.ttf", "Serif"),
         FontChoice("notoserifdisplay", "Noto Serif Display", "fonts/noto_serif_display_regular.ttf", "fonts/noto_serif_display_bold.ttf", "Serif"),
         FontChoice("dejavuserif", "DejaVu Serif", "fonts/dejavu_serif_regular.ttf", "fonts/dejavu_serif_bold.ttf", "Serif"),
+        FontChoice("playfair", "Playfair Display", "fonts/playfair_regular.ttf", "fonts/playfair_bold.ttf", "Serif"),
+        FontChoice("lora", "Lora", "fonts/lora_regular.ttf", "fonts/lora_bold.ttf", "Serif"),
+        FontChoice("ebgaramond", "EB Garamond", "fonts/eb_garamond_regular.ttf", "fonts/eb_garamond_bold.ttf", "Serif"),
+        FontChoice("merriweather", "Merriweather", "fonts/merriweather_regular.ttf", "fonts/merriweather_bold.ttf", "Serif"),
+        FontChoice("fraunces", "Fraunces", "fonts/fraunces_regular.ttf", "fonts/fraunces_bold.ttf", "Serif"),
         // Sans-Serif
         FontChoice("inter", "Inter", "fonts/inter_regular.otf", "fonts/inter_bold.otf", "Sans-Serif"),
         FontChoice("interdisplay", "Inter Display", "fonts/inter_display_regular.otf", "fonts/inter_display_bold.otf", "Sans-Serif"),
@@ -110,9 +115,16 @@ object UiTheme {
         FontChoice("notosansdisplay", "Noto Sans Display", "fonts/noto_sans_display_regular.ttf", "fonts/noto_sans_display_bold.ttf", "Sans-Serif"),
         FontChoice("dejavusans", "DejaVu Sans", "fonts/dejavu_sans_regular.ttf", "fonts/dejavu_sans_bold.ttf", "Sans-Serif"),
         FontChoice("nimbusnarrow", "Helvetica Condensed", "fonts/nimbus_narrow_regular.otf", "fonts/nimbus_narrow_bold.otf", "Sans-Serif"),
+        FontChoice("dmsans", "DM Sans", "fonts/dm_sans_regular.ttf", "fonts/dm_sans_bold.ttf", "Sans-Serif"),
+        FontChoice("plusjakarta", "Plus Jakarta Sans", "fonts/plus_jakarta_regular.ttf", "fonts/plus_jakarta_bold.ttf", "Sans-Serif"),
+        FontChoice("spacegrotesk", "Space Grotesk", "fonts/space_grotesk_regular.ttf", "fonts/space_grotesk_bold.ttf", "Sans-Serif"),
+        FontChoice("montserrat", "Montserrat", "fonts/montserrat_regular.ttf", "fonts/montserrat_bold.ttf", "Sans-Serif"),
+        FontChoice("quicksand", "Quicksand", "fonts/quicksand_regular.ttf", "fonts/quicksand_bold.ttf", "Sans-Serif"),
         FontChoice("systemsans", "System Sans (Roboto)", "", "", "Sans-Serif"),
         // Monospace
-        FontChoice("notomono", "Noto Sans Mono", "fonts/noto_mono_regular.ttf", "fonts/noto_mono_bold.ttf", "Monospace")
+        FontChoice("notomono", "Noto Sans Mono", "fonts/noto_mono_regular.ttf", "fonts/noto_mono_bold.ttf", "Monospace"),
+        FontChoice("robotomono", "Roboto Mono", "fonts/roboto_mono_regular.ttf", "fonts/roboto_mono_bold.ttf", "Monospace"),
+        FontChoice("courierprime", "Courier Prime", "fonts/courier_prime_regular.ttf", "fonts/courier_prime_bold.ttf", "Monospace")
     )
 
     private val cache = HashMap<String, Typeface>()

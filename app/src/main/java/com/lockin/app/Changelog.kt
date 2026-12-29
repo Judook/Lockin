@@ -11,9 +11,18 @@ object Changelog {
         val notes: List<String>
     )
 
-    const val LATEST_VERSION = "v1.5.1"
+    const val LATEST_VERSION = "v1.5.2"
 
     val releases = listOf(
+        Release(
+            version = "v1.5.2",
+            headline = "12 New Typography Options (32 Total Fonts)",
+            notes = listOf(
+                "Added 5 new Serif fonts: Playfair Display, Lora, EB Garamond, Merriweather, and Fraunces.",
+                "Added 5 new Sans-Serif fonts: DM Sans, Plus Jakarta Sans, Space Grotesk, Montserrat, and Quicksand.",
+                "Added 2 new Monospace fonts: Roboto Mono and Courier Prime."
+            )
+        ),
         Release(
             version = "v1.5.1",
             headline = "In-App GitHub Releases Auto-Updater",
