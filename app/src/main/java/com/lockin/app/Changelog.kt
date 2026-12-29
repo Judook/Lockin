@@ -11,11 +11,11 @@ object Changelog {
         val notes: List<String>
     )
 
-    const val LATEST_VERSION = "v1.5.4.1"
+    const val LATEST_VERSION = "v1.5.4.1.1"
 
     val releases = listOf(
         Release(
-            version = "v1.5.4.1",
+            version = "v1.5.4.1.1",
             headline = "Daily Background Update Check & Download Notification",
             notes = listOf(
                 "Added a daily background update check (10:00 AM via AlarmManager, rescheduled automatically on reboot and app updates).",

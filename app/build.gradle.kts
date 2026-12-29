@@ -12,7 +12,7 @@ android {
         minSdk = 26
         targetSdk = 33
         versionCode = (project.findProperty("versionCodeOverride") as String?)?.toIntOrNull() ?: 28
-        versionName = "1.5.4.1-lockin"
+        versionName = "1.5.4.1.1-lockin"
     }
 
     signingConfigs {

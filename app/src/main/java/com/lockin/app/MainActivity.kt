@@ -296,6 +296,10 @@ class MainActivity : Activity() {
         if (intent?.getBooleanExtra("open_digest", false) == true) {
             showPage(Page.DIGEST, animate = true)
         }
+        if (intent?.getBooleanExtra("trigger_update_download", false) == true) {
+            setIntent(intent)
+            handleUpdateDownloadIntent(intent)
+        }
     }
 
     // --- Page Container & Scroll-Preserving Navigation ---
@@ -3490,14 +3494,6 @@ class MainActivity : Activity() {
             }
         }
         h.post(tick)
-    }
-
-    override fun onNewIntent(intent: Intent?) {
-        super.onNewIntent(intent)
-        if (intent?.getBooleanExtra("trigger_update_download", false) == true) {
-            setIntent(intent)
-            handleUpdateDownloadIntent(intent)
-        }
     }
 
     private fun handleUpdateDownloadIntent(i: Intent) {
