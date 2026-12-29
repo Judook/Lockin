@@ -297,7 +297,7 @@ object AppUpdater {
         track.addView(fill)
         card.addView(track)
 
-        @Volatile var cancelled = false
+        var cancelled = false
         val cancelBtn = UiTheme.pillButton(activity, "Cancel", UiTheme.PillStyle.SECONDARY, compact = true) {
             cancelled = true
             dialog.dismiss()
