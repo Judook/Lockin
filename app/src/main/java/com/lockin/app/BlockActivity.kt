@@ -207,6 +207,8 @@ class BlockActivity : Activity() {
                 "$blockedSite is set to Always Blocked (including break times)"
             Prefs.isInstantSessionActive(this) ->
                 "Instant Focus active  (${Prefs.instantRemainingMinutes(this)}m left)"
+            Prefs.isEarlySessionActive(this) ->
+                "Started early  •  Locked until ${Schedule.fmt(Prefs.earlySessionTargetMin(this))}"
             cur != null -> {
                 val left = maxOf(0, cur.second - Schedule.minutesNow(this))
                 "Locked until ${Schedule.fmt(cur.second)}  (${left / 60}h ${left % 60}m left)"

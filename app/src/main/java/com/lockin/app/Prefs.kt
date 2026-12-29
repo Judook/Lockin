@@ -398,8 +398,37 @@ object Prefs {
         sp(c).edit().putBoolean("pre_session_warning", enabled).apply()
     }
 
-    /** True when inside a scheduled timetable window (and not on vacation). */
-    fun inScheduledSession(c: Context) = !isVacationActive(c) && Schedule.current(c, isHoliday(c)) != null
+    // --- Early Session Start (ending a normal break gap early to start the next scheduled session immediately) ---
+
+    fun earlySessionUntilMs(c: Context): Long = sp(c).getLong("early_session_until", 0L)
+
+    fun earlySessionTargetMin(c: Context): Int = sp(c).getInt("early_session_target_min", 0)
+
+    fun isEarlySessionActive(c: Context): Boolean =
+        !isVacationActive(c) && TimeGuard.nowMillis(c) < earlySessionUntilMs(c)
+
+    fun startEarlySession(c: Context, nextStartMin: Int, nextEndMin: Int): Int {
+        val nowMin = Schedule.minutesNow(c)
+        val savedMin = maxOf(0, nextStartMin - nowMin)
+        if (savedMin <= 0) return 0
+        val cal = TimeGuard.calendarNow(c).apply {
+            set(Calendar.HOUR_OF_DAY, nextStartMin / 60)
+            set(Calendar.MINUTE, nextStartMin % 60)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val untilMs = maxOf(TimeGuard.nowMillis(c) + 60_000L, cal.timeInMillis)
+        sp(c).edit()
+            .putLong("early_session_until", untilMs)
+            .putInt("early_session_target_min", nextEndMin)
+            .apply()
+        Discipline.recordNormalBreakEndedEarly(c, "${todayYmd(c)}_${nextStartMin}", savedMin)
+        return savedMin
+    }
+
+    /** True when inside a scheduled timetable window or an early-started session (and not on vacation). */
+    fun inScheduledSession(c: Context) =
+        !isVacationActive(c) && (Schedule.current(c, isHoliday(c)) != null || isEarlySessionActive(c))
 
     /** True whenever locked by either a scheduled window or an active instant focus session (ignoring breaks/bypass). */
     fun inRawSession(c: Context) = inScheduledSession(c) || isInstantSessionActive(c)

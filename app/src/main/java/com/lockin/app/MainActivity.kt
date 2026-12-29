@@ -76,6 +76,7 @@ class MainActivity : Activity() {
     private lateinit var endExtraBreakBtn: Button
     private lateinit var endQuickBreakBtn: Button
     private lateinit var lockGraceNowBtn: Button
+    private lateinit var endNormalBreakBtn: Button
     private lateinit var extraBreakActionsBox: LinearLayout
     private var lastExtraBreakSig = ""
     private lateinit var startInstantBtn: Button
@@ -482,7 +483,11 @@ class MainActivity : Activity() {
             }
         }
         relockBtn = UiTheme.pillButton(this, "Re-lock Now", UiTheme.PillStyle.PRIMARY) {
-            if (Prefs.isBypassActive(this)) Discipline.recordEarlyLock(this)
+            if (Prefs.isBypassActive(this)) {
+                val savedMin = Prefs.bypassRemainingMinutes(this)
+                val totalMin = if (Prefs.extendedBypassEnabled(this)) 720 else 30
+                Discipline.recordBypassEndedEarly(this, savedMin, totalMin)
+            }
             Prefs.cancelBypass(this)
             EventLog.add(this, "Re-locked early")
             LockInTileService.requestUpdate(this)
@@ -490,7 +495,10 @@ class MainActivity : Activity() {
             refresh()
         }
         endExtraBreakBtn = UiTheme.pillButton(this, "End Extra Break Early", UiTheme.PillStyle.PRIMARY) {
-            if (Prefs.isExtraBreakActive(this)) Discipline.recordEarlyLock(this)
+            if (Prefs.isExtraBreakActive(this)) {
+                val savedMin = Prefs.extraBreakRemainingMinutes(this)
+                Discipline.recordExtraBreakEndedEarly(this, savedMin)
+            }
             Prefs.cancelExtraBreak(this)
             EventLog.add(this, "Ended extra break early")
             LockInTileService.requestUpdate(this)
@@ -498,7 +506,10 @@ class MainActivity : Activity() {
             refresh()
         }
         endQuickBreakBtn = UiTheme.pillButton(this, "End Quick Break Early", UiTheme.PillStyle.PRIMARY) {
-            if (Prefs.isQuickBreakActive(this)) Discipline.recordEarlyLock(this)
+            if (Prefs.isQuickBreakActive(this)) {
+                val savedSec = Prefs.quickBreakRemainingSeconds(this)
+                Discipline.recordQuickBreakEndedEarly(this, savedSec)
+            }
             Prefs.cancelQuickBreak(this)
             EventLog.add(this, "Ended quick 2-minute break early")
             LockInTileService.requestUpdate(this)
@@ -506,7 +517,10 @@ class MainActivity : Activity() {
             refresh()
         }
         lockGraceNowBtn = UiTheme.pillButton(this, "Lock Exception Apps Now", UiTheme.PillStyle.DANGER, compact = true) {
-            if (Prefs.isGraceActive(this)) Discipline.recordEarlyLock(this)
+            if (Prefs.isGraceActive(this)) {
+                val savedMin = Prefs.graceRemainingSeconds(this) / 60
+                Discipline.recordGraceEndedEarly(this, savedMin)
+            }
             Prefs.endGraceTimer(this)
             Notifier.cancelGraceTimer(this)
             EventLog.add(this, "Locked out exception apps early")
@@ -514,6 +528,39 @@ class MainActivity : Activity() {
             FocusAccessibilityService.enforceNow()
             Toast.makeText(this, "All exception apps locked out.", Toast.LENGTH_SHORT).show()
             refresh()
+        }
+        endNormalBreakBtn = UiTheme.pillButton(this, "End Break & Start Session Early", UiTheme.PillStyle.PRIMARY) {
+            val holNow = Prefs.isHoliday(this)
+            val nx = Schedule.next(this, holNow)
+            if (nx == null || Prefs.inSession(this) || Prefs.isVacationActive(this)) {
+                Toast.makeText(this, "No upcoming session to start early.", Toast.LENGTH_SHORT).show()
+                return@pillButton
+            }
+            val savedMin = maxOf(0, nx.first - Schedule.minutesNow(this))
+            if (savedMin <= 0) {
+                refresh()
+                return@pillButton
+            }
+            val cappedMin = minOf(savedMin, 30)
+            AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Start Session Early?")
+                .setMessage(
+                    "LockIn will start immediately and stay locked through your next session until ${Schedule.fmt(nx.second)} (cannot be cancelled).\n\n" +
+                        "Studying ${savedMin}m early earns fair discipline credit for ${cappedMin}m saved."
+                )
+                .setPositiveButton("Start Now") { _, _ ->
+                    val actual = Prefs.startEarlySession(this, nx.first, nx.second)
+                    if (actual > 0) {
+                        Notifier.cancelPreSessionWarning(this)
+                        EventLog.add(this, "Ended break ${actual}m early — started session until ${Schedule.fmt(nx.second)}")
+                        LockInTileService.requestUpdate(this)
+                        FocusAccessibilityService.enforceNow()
+                        Toast.makeText(this, "Session started early!", Toast.LENGTH_SHORT).show()
+                        refresh()
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
         }
         extraBreakActionsBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -524,6 +571,7 @@ class MainActivity : Activity() {
         statusCard.addView(endExtraBreakBtn, UiTheme.fullWidthLp(this, topMarginDp = 10))
         statusCard.addView(endQuickBreakBtn, UiTheme.fullWidthLp(this, topMarginDp = 10))
         statusCard.addView(lockGraceNowBtn, UiTheme.fullWidthLp(this, topMarginDp = 10))
+        statusCard.addView(endNormalBreakBtn, UiTheme.fullWidthLp(this, topMarginDp = 10))
         statusCard.addView(extraBreakActionsBox, UiTheme.fullWidthLp(this, topMarginDp = 6))
 
         startInstantBtn = UiTheme.pillButton(this, "Instant Focus", UiTheme.PillStyle.PRIMARY, compact = true) {
@@ -3125,6 +3173,7 @@ class MainActivity : Activity() {
         val quickBreakActive = Prefs.isQuickBreakActive(this)
         val graceActive = Prefs.isGraceActive(this) && Prefs.graceApps(this).isNotEmpty()
         val instantActive = Prefs.isInstantSessionActive(this)
+        val earlySessionActive = Prefs.isEarlySessionActive(this)
         val inActiveFocus = Prefs.inSession(this)
 
         // All break times (normal break, Vacation, Emergency Bypass, Extra Break, Quick 2-Min Break) lift all restrictions
@@ -3153,6 +3202,7 @@ class MainActivity : Activity() {
                 endExtraBreakBtn.visibility = View.GONE
                 endQuickBreakBtn.visibility = View.VISIBLE
                 lockGraceNowBtn.visibility = View.GONE
+                endNormalBreakBtn.visibility = View.GONE
             }
             instantActive -> {
                 statusBadge.text = "Instant Focus Active"
@@ -3164,6 +3214,7 @@ class MainActivity : Activity() {
                 endExtraBreakBtn.visibility = View.GONE
                 endQuickBreakBtn.visibility = View.GONE
                 lockGraceNowBtn.visibility = View.GONE
+                endNormalBreakBtn.visibility = View.GONE
             }
             vacation -> {
                 statusBadge.text = "Vacation Mode"
@@ -3174,6 +3225,7 @@ class MainActivity : Activity() {
                 endExtraBreakBtn.visibility = View.GONE
                 endQuickBreakBtn.visibility = View.GONE
                 lockGraceNowBtn.visibility = View.GONE
+                endNormalBreakBtn.visibility = View.GONE
             }
             bypassActive -> {
                 statusBadge.text = "Emergency Bypass Active"
@@ -3186,6 +3238,7 @@ class MainActivity : Activity() {
                 endExtraBreakBtn.visibility = View.GONE
                 endQuickBreakBtn.visibility = View.GONE
                 lockGraceNowBtn.visibility = View.GONE
+                endNormalBreakBtn.visibility = View.GONE
             }
             extraBreakActive -> {
                 statusBadge.text = "Extra Break Active"
@@ -3197,6 +3250,24 @@ class MainActivity : Activity() {
                 endExtraBreakBtn.visibility = View.VISIBLE
                 endQuickBreakBtn.visibility = View.GONE
                 lockGraceNowBtn.visibility = View.GONE
+                endNormalBreakBtn.visibility = View.GONE
+            }
+            earlySessionActive && cur == null -> {
+                val targetEnd = Prefs.earlySessionTargetMin(this)
+                val left = maxOf(0, targetEnd - n)
+                statusBadge.text = "Focus Active (Started Early)"
+                statusBadge.setTextColor(UiTheme.accent(this))
+                statusDetail.text = "Locked until ${Schedule.fmt(targetEnd)} (${left / 60}h ${left % 60}m left)\n" +
+                    "Apps, websites, timetable, vacation, and day mode are locked.\n" +
+                    "Distractions blocked today: ${Prefs.blocksToday(this)}"
+                bypassBtn.visibility = View.VISIBLE
+                bypassBtn.text = "Emergency Bypass ($bypassLeft/${Prefs.MAX_WEEKLY_BYPASSES} left this week)"
+                bypassBtn.isEnabled = bypassLeft > 0
+                relockBtn.visibility = View.GONE
+                endExtraBreakBtn.visibility = View.GONE
+                endQuickBreakBtn.visibility = View.GONE
+                lockGraceNowBtn.visibility = View.GONE
+                endNormalBreakBtn.visibility = View.GONE
             }
             cur != null -> {
                 val left = maxOf(0, cur.second - n)
@@ -3213,6 +3284,7 @@ class MainActivity : Activity() {
                 endExtraBreakBtn.visibility = View.GONE
                 endQuickBreakBtn.visibility = View.GONE
                 lockGraceNowBtn.visibility = if (graceActive) View.VISIBLE else View.GONE
+                endNormalBreakBtn.visibility = View.GONE
             }
             else -> {
                 val nx = Schedule.next(this, hol)
@@ -3225,6 +3297,13 @@ class MainActivity : Activity() {
                 endExtraBreakBtn.visibility = View.GONE
                 endQuickBreakBtn.visibility = View.GONE
                 lockGraceNowBtn.visibility = View.GONE
+                if (nx != null) {
+                    val gapMin = maxOf(0, nx.first - n)
+                    endNormalBreakBtn.visibility = if (gapMin > 0) View.VISIBLE else View.GONE
+                    endNormalBreakBtn.text = "End Break Early  •  Start ${Schedule.fmt(nx.first)} Session Now"
+                } else {
+                    endNormalBreakBtn.visibility = View.GONE
+                }
             }
         }
 

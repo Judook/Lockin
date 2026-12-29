@@ -31,19 +31,28 @@ object Discipline {
         val quickBreaks: Int,
         val earlyLocks: Int,
         val blocks: Int,
-        val sessions: Int
+        val sessions: Int,
+        val savedBreakMin: Int = 0,
+        val penaltyRecovery: Int = 0
     ) {
         fun hasActivity(): Boolean =
-            sessions > 0 || approvedMin > 0 || bypasses > 0 || quickBreaks > 0 || earlyLocks > 0 || blocks > 0
+            sessions > 0 || approvedMin > 0 || bypasses > 0 || quickBreaks > 0 || earlyLocks > 0 || savedBreakMin > 0 || blocks > 0
 
         fun score(): Int {
-            var s = 82
-            s += minOf(18, approvedMin / 5)
-            s += minOf(16, earlyLocks * 6)
+            var s = 80
+            // Focused study time: +1 pt per 4 min of approved study apps (cap +20 -> 80m reaches 100)
+            s += minOf(20, approvedMin / 4)
+            // Fair time-based reward from saved break/grace/early-start minutes (+1 pt per 4 min, cap +12/day)
+            val breakBonus = if (savedBreakMin > 0) minOf(12, savedBreakMin / 4) else minOf(8, earlyLocks * 2)
+            s += breakBonus
+            // Fair recovery for ending a bypass or quick break early (strictly capped below their penalties)
+            val maxRecovery = bypasses * 10 + quickBreaks * 2
+            s += minOf(penaltyRecovery, maxRecovery)
+            // Penalties for unfocused behavior
             s -= bypasses * 28
             s -= quickBreaks * 4
-            s -= minOf(14, (blocks * 3) / 2)
-            s -= minOf(12, unapprovedMin / 3)
+            s -= minOf(18, (blocks * 3) / 2)
+            s -= minOf(15, unapprovedMin / 3)
             return s.coerceIn(0, 100)
         }
     }
@@ -123,8 +132,94 @@ object Discipline {
         updateToday(c) { o -> o.put("qb", o.optInt("qb", 0) + 1) }
     }
 
+    @Synchronized
+    private fun claimOnceToday(c: Context, creditKey: String): Boolean {
+        val prefKey = "credited_" + todayYmdStr(c)
+        val existing = HashSet<String>(d(c).getStringSet(prefKey, emptySet()) ?: emptySet())
+        if (creditKey in existing) return false
+        existing.add(creditKey)
+        d(c).edit().putStringSet(prefKey, existing).apply()
+        return true
+    }
+
     fun recordEarlyLock(c: Context) {
         updateToday(c) { o -> o.put("el", o.optInt("el", 0) + 1) }
+    }
+
+    /** Ending an Extra Break early credits only the actual remaining minutes saved (capped at 30m, never more than skipping it). */
+    fun recordExtraBreakEndedEarly(c: Context, savedMin: Int) {
+        val m = savedMin.coerceIn(0, 30)
+        if (m <= 0) return
+        updateToday(c) { o ->
+            o.put("el", o.optInt("el", 0) + 1)
+            o.put("bm", o.optInt("bm", 0) + m)
+        }
+    }
+
+    /** Ending the 10-min exception grace timer early credits remaining minutes saved (once per session window). */
+    fun recordGraceEndedEarly(c: Context, savedMin: Int) {
+        val m = savedMin.coerceIn(0, 10)
+        if (m <= 0) return
+        val activeWin = d(c).getString("activeWin", "") ?: ""
+        val key = "grace_" + (activeWin.ifEmpty { todayYmdStr(c) })
+        if (!claimOnceToday(c, key)) return
+        updateToday(c) { o ->
+            o.put("el", o.optInt("el", 0) + 1)
+            o.put("bm", o.optInt("bm", 0) + m)
+        }
+    }
+
+    /** Ending a normal break gap early to start the next session immediately (capped at 30m per gap, once per gap). */
+    fun recordNormalBreakEndedEarly(c: Context, gapKey: String, savedMin: Int) {
+        val m = savedMin.coerceIn(1, 30)
+        if (!claimOnceToday(c, "gap_$gapKey")) return
+        updateToday(c) { o ->
+            o.put("el", o.optInt("el", 0) + 1)
+            o.put("bm", o.optInt("bm", 0) + m)
+            o.put("ws", o.optInt("ws", 0) + 1)
+        }
+    }
+
+    /** Ending an Emergency Bypass early recovers up to +10 pts proportionally (bypass costs -28, so always net negative -> no farm). */
+    fun recordBypassEndedEarly(c: Context, savedMin: Int, totalDurationMin: Int) {
+        if (savedMin <= 0 || totalDurationMin <= 0) return
+        val ratio = (savedMin.toFloat() / totalDurationMin.toFloat()).coerceIn(0f, 1f)
+        val rec = (ratio * 10f).toInt().coerceIn(0, 10)
+        if (rec <= 0) return
+        updateToday(c) { o ->
+            o.put("el", o.optInt("el", 0) + 1)
+            o.put("br", o.optInt("br", 0) + rec)
+        }
+    }
+
+    /** Ending a Quick 2-Min Break early recovers up to +2 pts proportionally (quick break costs -4, so always net negative -> no farm). */
+    fun recordQuickBreakEndedEarly(c: Context, savedSec: Int) {
+        if (savedSec <= 0) return
+        val ratio = (savedSec.toFloat() / 120f).coerceIn(0f, 1f)
+        val rec = (ratio * 2f).toInt().coerceIn(0, 2)
+        if (rec <= 0) return
+        updateToday(c) { o ->
+            o.put("el", o.optInt("el", 0) + 1)
+            o.put("br", o.optInt("br", 0) + rec)
+        }
+    }
+
+    /** Automatically awards a fair passive bonus when an Extra Break window passes unused (no need to start & cancel to earn points). */
+    private fun checkUnusedExtraBreaks(c: Context, isHoliday: Boolean) {
+        val nowMin = Schedule.minutesNow(c)
+        val extras = Schedule.extraBreaks(c, isHoliday)
+        for (eb in extras) {
+            if (nowMin >= eb.windowEnd && !Prefs.isExtraBreakUsedToday(c, eb.key())) {
+                val creditKey = "skip_eb_${eb.key()}"
+                if (claimOnceToday(c, creditKey)) {
+                    val m = eb.durationMin.coerceIn(1, 30)
+                    updateToday(c) { o ->
+                        o.put("bm", o.optInt("bm", 0) + m)
+                    }
+                    EventLog.add(c, "Skipped ${eb.durationMin}m extra break — discipline bonus earned")
+                }
+            }
+        }
     }
 
     fun recordBlock(c: Context) {
@@ -173,6 +268,8 @@ object Discipline {
                 .put("el", maxOf(0, src.optInt("el", 0)))
                 .put("bl", maxOf(0, src.optInt("bl", 0)))
                 .put("ws", maxOf(0, src.optInt("ws", 0)))
+                .put("bm", maxOf(0, src.optInt("bm", 0)))
+                .put("br", maxOf(0, src.optInt("br", 0)))
             clean.put(k, dst)
         }
         saveRawMap(c, clean)
@@ -194,7 +291,9 @@ object Discipline {
                 quickBreaks = o.optInt("qb", 0),
                 earlyLocks = o.optInt("el", 0),
                 blocks = o.optInt("bl", 0),
-                sessions = o.optInt("ws", 0)
+                sessions = o.optInt("ws", 0),
+                savedBreakMin = o.optInt("bm", 0),
+                penaltyRecovery = o.optInt("br", 0)
             )
             if (ds.hasActivity()) out[k] = ds
         }
@@ -230,7 +329,9 @@ object Discipline {
             quickBreaks = o?.optInt("qb", 0) ?: 0,
             earlyLocks = o?.optInt("el", 0) ?: 0,
             blocks = maxOf(o?.optInt("bl", 0) ?: 0, Prefs.blocksToday(c)),
-            sessions = o?.optInt("ws", 0) ?: 0
+            sessions = o?.optInt("ws", 0) ?: 0,
+            savedBreakMin = o?.optInt("bm", 0) ?: 0,
+            penaltyRecovery = o?.optInt("br", 0) ?: 0
         )
     }
 
@@ -305,6 +406,7 @@ object Discipline {
             }
         }
         val hol = Prefs.isHoliday(c)
+        if (!vac) checkUnusedExtraBreaks(c, hol)
         val cur = if (vac) null else Schedule.current(c, hol)
         val wid = if (cur != null) dayKey(c) + "_" + cur.first else ""
         val sp = d(c)
@@ -327,8 +429,8 @@ object Discipline {
                     }
                 }
             }
-            // Still track approved-app time if Instant Focus is active
-            if (Prefs.isInstantSessionActive(c)) {
+            // Still track approved-app time if Instant Focus or Early-Started Session is active
+            if (Prefs.isInstantSessionActive(c) || Prefs.isEarlySessionActive(c)) {
                 trackForegroundApp(c, dt)
             } else {
                 flushForegroundTime(c, force = false)
@@ -409,7 +511,7 @@ object Discipline {
         }
         return "$scoreLine\n" +
             "Scheduled: ${sched / 60}h ${sched % 60}m  •  Approved apps: ${ds.approvedMin}m\n" +
-            "Early locks: ${ds.earlyLocks}  •  Bypasses: ${ds.bypasses}  •  Blocked: ${ds.blocks}"
+            "Saved breaks: ${ds.savedBreakMin}m  •  Bypasses: ${ds.bypasses}  •  Blocked: ${ds.blocks}"
     }
 
     private fun postSessionNotification(c: Context, id: Int, title: String, text: String, timeout: Long) {
