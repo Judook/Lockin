@@ -1,0 +1,261 @@
+package com.lockin.app
+
+/**
+ * Built-in release history for LockIn (newest first).
+ * Shown inside Settings -> Changelog and automatically updated with each release.
+ */
+object Changelog {
+    data class Release(
+        val version: String,
+        val headline: String,
+        val notes: List<String>
+    )
+
+    const val LATEST_VERSION = "v1.5.1"
+
+    val releases = listOf(
+        Release(
+            version = "v1.5.1",
+            headline = "In-App GitHub Releases Auto-Updater",
+            notes = listOf(
+                "Added a background update checker on app open that checks Judook/Lockin GitHub Releases and prompts with an Update Now / Later dialog whenever a newer build is available.",
+                "Added in-app APK downloading with a live progress bar and direct Android installer handoff for seamless in-place updates.",
+                "Added a Check for Updates button in Settings (highlights as Update Available if you chose Later) so you can update anytime."
+            )
+        ),
+        Release(
+            version = "v1.5",
+            headline = "Daily App & Website Timers, Home Screen Widgets & Clearer Accessibility Setup",
+            notes = listOf(
+                "Added Daily App Timers and Website Timers inside Settings (editable during break times only): set per-app or per-website daily minute limits that automatically block once reached and reset at midnight (paused during Vacation Mode).",
+                "Added a matte-dark Discipline Score home screen widget displaying today's score in the exact score-gradient color with the compact 7-day circle strip directly below.",
+                "Added a compact Exam Countdown home screen widget showing only the days-left number and exam name beneath it.",
+                "Cleaned up the Permissions setup and Permission Gate: removed the non-working in-app App Info button and added clear inline instructions explaining how to tap LockIn in Accessibility first, then long-press the LockIn app icon -> App info -> 3 dots -> Allow restricted settings.",
+                "Included App Timers and Website Timers in .json Backup & Restore (v9, strictly backwards compatible with all earlier backups)."
+            )
+        ),
+        Release(
+            version = "v1.4.3",
+            headline = "Post-Setup Permission Enforcement Gate",
+            notes = listOf(
+                "First-time permission setup works as before; once all required permissions have been granted at least once, revoking or turning off any permission later holds a full-screen Permission Gate over LockIn until every missing permission is fixed.",
+                "Included permission-setup completion state in .json Backup & Restore (v8, strictly backwards compatible with all earlier backups)."
+            )
+        ),
+        Release(
+            version = "v1.4.2",
+            headline = "Ultra-Compact Glitch-Free 12-Month Discipline Calendar",
+            notes = listOf(
+                "Fixed Discipline Calendar blinking and missed dot taps by guarding renders with a data signature instead of rebuilding on every 1-second tick.",
+                "Redesigned the 12-Month Discipline Calendar into an ultra-compact GitHub-style 2-column circle grid with crisp month divisions and reliable tap-to-inspect day highlights."
+            )
+        ),
+        Release(
+            version = "v1.4.1.1",
+            headline = "Settings Scroll Position Preserved",
+            notes = listOf(
+                "Preserved Settings page scroll position when opening a sub-page (such as Changelog) and returning back to Settings."
+            )
+        ),
+        Release(
+            version = "v1.4",
+            headline = "Automatic Discipline Score, 12-Month Calendar, Grace Timer Toggle & Deep-Link / Opera Fixes",
+            notes = listOf(
+                "Removed manual Study Discipline / At Desk check-ins and missions; Discipline Score (0–100) is now calculated automatically from approved study app time, early locks (re-locking early instead of waiting out bypasses, breaks, or grace timers), emergency bypasses, quick breaks, and distractions blocked (mild impact).",
+                "Added a dedicated 12-Month Discipline Calendar page accessible via a clean button beneath Today's Stats, displaying clean monthly dot grids colored smoothly from pure Green (perfect) to Red (very bad) with tap-to-inspect daily breakdowns.",
+                "Upgraded the compact 7-day strip on Home to use the same Green-to-Red Discipline Score colors.",
+                "Added a break-time-only Grace Timer (ON/OFF) toggle in Settings to disable the 10-minute exception grace period when desired.",
+                "Fixed Notification Digest deep-linking so tapping a batched notification opens the exact chat/topic/screen via its original PendingIntent (with Android 14+ background-start allowance and conversation shortcut fallback) instead of only opening the app.",
+                "Fixed Opera (and browser) search bar autocomplete recommendations false-triggering website blocks on suggested YouTube links while keeping full YouTube & WebView blocking intact.",
+                "Included Grace Timer setting and 12-month Discipline Calendar history in .json Backup & Restore (v7, strictly backwards compatible with all earlier backups)."
+            )
+        ),
+        Release(
+            version = "v1.3.5",
+            headline = "Reliable WebView & In-App Browser Website Blocking",
+            notes = listOf(
+                "Enabled Android Accessibility view ID reporting (flagReportViewIds) so in-app browser and Chrome Custom Tab URL bars are now reliably detected.",
+                "Upgraded FocusAccessibilityService to a deeper single-pass WebView scanner that inspects Chromium WebView extras (chromeRole, targetUrl, and url), window-relative headers (catching half-screen bottom sheets and split-screen browsers), and URL-bar-less embedded WebViews via dominant link-host and page-title confirmation.",
+                "Added clean automatic WebView back-navigation when blocking an embedded webpage so returning to the host app does not loop."
+            )
+        ),
+        Release(
+            version = "v1.3.4",
+            headline = "Separate Allowlist Mode, Custom Exam Countdown, 7-Day Strip & 5-Min Warning",
+            notes = listOf(
+                "Added a separate Allowlist Mode toggle inside Blocked Apps (editable during break times only): when turned on, a dedicated Allowlist appears and only checked apps (plus system essentials) can open during focus sessions.",
+                "Added a customizable live Exam Countdown in Settings (custom exam name, target date, and optional motivational line) shown directly on the \"You are distracted!\" block card.",
+                "Added a compact, zero-bloat 7-day consistency dot strip and clean-day streak inside Today's Stats on the Home screen.",
+                "Added a 5-minute Pre-Session Warning notification before scheduled study windows begin (toggleable in Settings).",
+                "Included Allowlist Mode, Allowlist Apps, Exam Countdown, Pre-Session Warning, and Consistency History in .json Backup & Restore (v6, strictly backwards compatible with all earlier backups)."
+            )
+        ),
+        Release(
+            version = "v1.3.3",
+            headline = "Full Subdomain Blocking Across Origin & WebView Browsers",
+            notes = listOf(
+                "Upgraded Website Blocker so blocking any domain or subdomain (e.g. youtube.com or music.youtube.com) automatically blocks every nested subdomain under it (m., music., studio., shorts., etc.).",
+                "Switched browser & WebView scanning to breadth-first inspection with top-toolbar/origin detection and multi-token URL extraction, catching subdomains reliably in both standalone (origin) browsers and Chrome WebView / Custom Tab in-app browsers.",
+                "Preserved exact subdomain rules in website normalization (no longer stripping non-www subdomains) with full backwards compatibility for all earlier .json backups."
+            )
+        ),
+        Release(
+            version = "v1.3.2",
+            headline = "Quick 2-Minute Breaks & Exception Apps (10-Min Grace Timer)",
+            notes = listOf(
+                "Added Quick 2-Minute Break inside Settings (1 per hour during active focus sessions), guarded by 2 strongly demotivating confirmation questions on exam prep and necessity.",
+                "Added Exception Apps (10m Grace) inside Blocked Apps: when a scheduled study session begins, all other blocked apps lock immediately while exception apps get a 10-minute grace timer to finish an online game or match.",
+                "Added a live 10-minute countdown notification with a \"Lock Out Now\" action button (plus an in-app lockout button on the Home card); hitting 0 locks out all exception apps instantly.",
+                "Included Exception Apps (graceApps) in .json Backup & Restore (v5, strictly backwards compatible with all earlier backups)."
+            )
+        ),
+        Release(
+            version = "v1.3.1",
+            headline = "Hardened Study Controls, WebView Blocking & Always-Blocked Sites",
+            notes = listOf(
+                "Locked Auto-redirect, Study App, Batch Notifications, and Approved Study Apps buttons during active study sessions (editable during break times only).",
+                "Added a minimalist copy-icon button at the top right of the Changelog page to copy the full changelog to clipboard.",
+                "Strengthened anti-tamper guard: backs out of Settings App Info/Uninstall and terminates the Settings background process when triggered.",
+                "Extended website blocking to also catch embedded in-app browsers using Android WebView and Custom Tabs.",
+                "Added a per-website Study Only / Always toggle in Blocked Websites so selected sites remain blocked even during break time.",
+                "Included Always-Blocked Websites in .json Backup & Restore (v4, strictly backwards compatible with all earlier backups)."
+            )
+        ),
+        Release(
+            version = "v1.3",
+            headline = "Website Blocker, Extra Breaks, Deep-Links & Anti-Tamper Fixes",
+            notes = listOf(
+                "Hue Shift now starts cleanly from the exact currently selected color (0° offset) instead of jumping to a random phase.",
+                "Added Website Blocker across all installed Android browsers during active study sessions (supports domains and paths, saved in .json backup).",
+                "Notification Digest taps now deep-link directly to the exact chat/topic/screen via the original notification PendingIntent (with clean app-launch fallback).",
+                "Added a break-time-only Settings toggle to extend weekly Emergency Bypasses from 30 minutes to 12 hours.",
+                "Added customizable Extra Breaks in Timetable: set a time window and exact break duration usable once per day whenever you choose inside that window.",
+                "Upgraded intro splash (mechanical shackle recoil, keyhole gleam, zero extra text) and \"You are distracted!\" block card animations, plus a global Disable All Animations toggle in Settings.",
+                "Auto-hidden the Permissions section in Settings once all required permissions are granted (reappears automatically if any permission is revoked).",
+                "Fixed Split-Screen uninstall/force-stop bypass by inspecting all interactive windows and locking LockIn out of split-screen mode.",
+                "Fixed device clock tampering by verifying internet time at timetable session boundaries and time-change broadcasts.",
+                "All break times—including Emergency Bypass, Extra Breaks, Vacation Mode, and scheduled breaks—now lift all restrictions completely."
+            )
+        ),
+        Release(
+            version = "v1.2.1",
+            headline = "Day Mode Lock",
+            notes = listOf(
+                "Locked both School Day and Holiday buttons for the entire day once selected (in-app or via the morning notification)."
+            )
+        ),
+        Release(
+            version = "v1.2",
+            headline = "Polish, Hue Shift, 20 Fonts & Digest Controls",
+            notes = listOf(
+                "Vacation guard on morning prompt: never asks School Day / Holiday during vacation days.",
+                "Added Random Preset button and ultra-slow Gradual Hue Shift toggle inside Accent Theme.",
+                "Changed \"Go study, you distracted!\" from a status-bar notification to a bottom-screen pill alert.",
+                "Notification Digest now auto-removes an item when tapped to open its app, plus a minus (−) icon to dismiss individual items.",
+                "Hidden held-notification counts during active study sessions; counts appear only at break time.",
+                "Upgraded intro splash and \"You are distracted!\" block card animations with a live 5s drain bar.",
+                "Added 13 classic web & editorial fonts (Inter, Inter Display, Calibri, Arial, Cambria, Bookman, Noto Display, DejaVu, Mono — 20 total).",
+                "Preserved main screen scroll position when returning from dedicated sub-pages.",
+                "Replaced Back and Settings text buttons with clean minimalist vector icon buttons.",
+                "Disabled Instant Focus while a normal scheduled focus session is already active.",
+                "Removed Pause, Resume, and End Tracking buttons from Study Discipline.",
+                "Hardened .json Backup & Restore for strict backwards compatibility across versions.",
+                "Added this in-app Changelog viewer at the bottom of Settings."
+            )
+        ),
+        Release(
+            version = "v1.1",
+            headline = "Quiet Study Windows",
+            notes = listOf(
+                "Removed 5-minute check-in reminders, \"HEY! YOU ARE IN STUDY HALL.\" nudges, and 5m/10m/20m idle reminders."
+            )
+        ),
+        Release(
+            version = "v1.0",
+            headline = "Notification Batching & Digest",
+            notes = listOf(
+                "Added FocusNotificationListener to intercept blocked-app notifications during study sessions.",
+                "Delivered all held notifications together in a single break-time summary and dedicated Digest screen."
+            )
+        ),
+        Release(
+            version = "v0.9",
+            headline = "Splash Fix, Non-Silent Alerts & 5s Redirect",
+            notes = listOf(
+                "Fixed splash \"LockIn\" wordmark clipping across fonts.",
+                "Upgraded notification channels to non-silent high importance with sound and vibration.",
+                "Shortened block card auto-redirect countdown from 10s to 5s.",
+                "Added inline School Day / Holiday action buttons directly on the morning notification."
+            )
+        ),
+        Release(
+            version = "v0.8",
+            headline = "Instant Focus, JSON Backup & Block Card Animation",
+            notes = listOf(
+                "Added Instant Focus (start + 1-click cancel) on the main screen; scheduled windows stay locked.",
+                "Added full .json Backup & Restore inside Settings.",
+                "Added animated \"You are distracted!\" headline on the block card."
+            )
+        ),
+        Release(
+            version = "v0.7",
+            headline = "Multi-Screen Redesign, Event Log & Sans-Serif Fonts",
+            notes = listOf(
+                "Fixed repeated homescreen kicks by removing GLOBAL_ACTION_HOME and ignoring SystemUI.",
+                "Fixed unresponsive Study Discipline buttons outside active windows.",
+                "Moved Timetable, Blocked Apps, Discipline, Vacation, Event Log, and Settings into dedicated pages.",
+                "Added persistent 100-entry Event Log, sans-serif fonts, and 16 matte theme presets."
+            )
+        ),
+        Release(
+            version = "v0.6",
+            headline = "Quick Settings Tile, Vacation Mode & Full-Screen Block Card",
+            notes = listOf(
+                "Added Android Quick Settings tile showing live lock status.",
+                "Added break-time-only Vacation Mode date range.",
+                "Added search and All / Blocked / Unblocked filters for apps.",
+                "Added calm full-screen BlockActivity with study-app auto-redirect."
+            )
+        ),
+        Release(
+            version = "v0.5",
+            headline = "Clean Notifications & Dynamic Accent Theme",
+            notes = listOf(
+                "Removed persistent always-on foreground control notification.",
+                "Added custom monochrome lock notification icon and Break Time alerts.",
+                "Added in-app Accent Theme picker with presets and custom Hue/Saturation/Brightness sliders."
+            )
+        ),
+        Release(
+            version = "v0.4",
+            headline = "Matte Dark Serif UI, Adjustable Timetables & 5-MCQ Bypass",
+            notes = listOf(
+                "Added minimalist geometric lock launcher icon and 2-second opening animation.",
+                "Redesigned UI with matte dark cards, rounded pill buttons, and bundled serif fonts.",
+                "Made School Day and Holiday timetables editable during break times only.",
+                "Built zero-wait 5-question MCQ Emergency Bypass (5 per week, 30-minute unlock)."
+            )
+        ),
+        Release(
+            version = "v0.3",
+            headline = "LockIn Rebrand & Baseline",
+            notes = listOf(
+                "Renamed project and package ID from Nexora Focus Lock to LockIn (com.lockin.app).",
+                "Core Accessibility app blocker, daily schedule engine, and discipline stats."
+            )
+        )
+    )
+
+    fun formatAllAsText(): String {
+        val sb = StringBuilder()
+        sb.append("LockIn Changelog (up to ").append(LATEST_VERSION).append(")\n\n")
+        for (rel in releases) {
+            sb.append(rel.version).append(" — ").append(rel.headline).append('\n')
+            for (note in rel.notes) {
+                sb.append("• ").append(note).append('\n')
+            }
+            sb.append('\n')
+        }
+        return sb.toString().trimEnd()
+    }
+}

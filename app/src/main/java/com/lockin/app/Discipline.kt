@@ -1,0 +1,433 @@
+package com.lockin.app
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.os.PowerManager
+import org.json.JSONObject
+import java.util.Calendar
+
+/**
+ * Automatic study-discipline & 12-month score engine.
+ * Driven by tick() from FocusAccessibilityService / GuardService and backed by TimeGuard.
+ *
+ * Daily score (0..100) is computed automatically from real behavior:
+ *  - Approved study app foreground time during focus windows (+)
+ *  - Early locks (ending bypasses, extra/quick breaks, or grace timers early) (+)
+ *  - Emergency bypasses used (heavy -)
+ *  - Quick 2-minute breaks used (mild-moderate -)
+ *  - Distractions blocked (mild -)
+ *  - Unapproved app foreground time during focus windows (mild -)
+ */
+object Discipline {
+    data class DayStats(
+        val ymd: String,
+        val approvedMin: Int,
+        val unapprovedMin: Int,
+        val bypasses: Int,
+        val quickBreaks: Int,
+        val earlyLocks: Int,
+        val blocks: Int,
+        val sessions: Int
+    ) {
+        fun hasActivity(): Boolean =
+            sessions > 0 || approvedMin > 0 || bypasses > 0 || quickBreaks > 0 || earlyLocks > 0 || blocks > 0
+
+        fun score(): Int {
+            var s = 82
+            s += minOf(18, approvedMin / 5)
+            s += minOf(16, earlyLocks * 6)
+            s -= bypasses * 28
+            s -= quickBreaks * 4
+            s -= minOf(14, (blocks * 3) / 2)
+            s -= minOf(12, unapprovedMin / 3)
+            return s.coerceIn(0, 100)
+        }
+    }
+
+    private const val PREF_NAME = "disc"
+    private const val KEY_DAILY_JSON = "daily_discipline_v1"
+    private const val MAX_STORED_DAYS = 370
+
+    @Volatile private var fg = ""
+    private var lastTick = 0L
+    private var safeCache: Set<String>? = null
+    private var pendingApMs = 0L
+    private var pendingUnMs = 0L
+    private var lastFlushMs = 0L
+
+    private fun d(c: Context) = c.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+    private fun nm(c: Context) = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    private fun todayYmdStr(c: Context): String = Prefs.todayYmd(c).toString()
+
+    private fun dayKey(c: Context): String {
+        val k = TimeGuard.calendarNow(c)
+        return "${k.get(Calendar.YEAR)}-${k.get(Calendar.DAY_OF_YEAR)}"
+    }
+
+    fun setFg(pkg: String) {
+        if (pkg.contains("inputmethod") || pkg.contains("keyboard") || pkg == "com.android.systemui") return
+        fg = pkg
+    }
+
+    // --- Persistent 12-Month Daily Records ---
+
+    @Synchronized
+    private fun loadRawMap(c: Context): JSONObject {
+        val raw = d(c).getString(KEY_DAILY_JSON, "") ?: ""
+        if (raw.isBlank()) return JSONObject()
+        return try {
+            JSONObject(raw)
+        } catch (_: Exception) {
+            JSONObject()
+        }
+    }
+
+    @Synchronized
+    private fun saveRawMap(c: Context, root: JSONObject) {
+        val keys = ArrayList<String>()
+        val it = root.keys()
+        while (it.hasNext()) {
+            val k = it.next()
+            if (k.length == 8 && k.all { ch -> ch.isDigit() }) keys.add(k)
+        }
+        keys.sort()
+        val keep = if (keys.size > MAX_STORED_DAYS) keys.takeLast(MAX_STORED_DAYS) else keys
+        val out = JSONObject()
+        for (k in keep) {
+            root.optJSONObject(k)?.let { out.put(k, it) }
+        }
+        d(c).edit().putString(KEY_DAILY_JSON, out.toString()).apply()
+    }
+
+    @Synchronized
+    private fun updateToday(c: Context, mutator: (JSONObject) -> Unit) {
+        val ymd = todayYmdStr(c)
+        val root = loadRawMap(c)
+        val obj = root.optJSONObject(ymd) ?: JSONObject()
+        mutator(obj)
+        root.put(ymd, obj)
+        saveRawMap(c, root)
+        LockInWidgets.updateAll(c)
+    }
+
+    fun recordBypass(c: Context) {
+        updateToday(c) { o -> o.put("bp", o.optInt("bp", 0) + 1) }
+    }
+
+    fun recordQuickBreak(c: Context) {
+        updateToday(c) { o -> o.put("qb", o.optInt("qb", 0) + 1) }
+    }
+
+    fun recordEarlyLock(c: Context) {
+        updateToday(c) { o -> o.put("el", o.optInt("el", 0) + 1) }
+    }
+
+    fun recordBlock(c: Context) {
+        updateToday(c) { o -> o.put("bl", o.optInt("bl", 0) + 1) }
+    }
+
+    fun recordSessionTouch(c: Context) {
+        updateToday(c) { o -> o.put("ws", o.optInt("ws", 0) + 1) }
+    }
+
+    private fun flushForegroundTime(c: Context, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastFlushMs < 30000L && pendingApMs < 60000L && pendingUnMs < 60000L) return
+        val addAp = (pendingApMs / 60000L).toInt()
+        val addUn = (pendingUnMs / 60000L).toInt()
+        if (addAp > 0 || addUn > 0) {
+            pendingApMs -= addAp * 60000L
+            pendingUnMs -= addUn * 60000L
+            updateToday(c) { o ->
+                if (addAp > 0) o.put("ap", o.optInt("ap", 0) + addAp)
+                if (addUn > 0) o.put("un", o.optInt("un", 0) + addUn)
+            }
+        }
+        lastFlushMs = now
+    }
+
+    @Synchronized
+    fun exportDailyJson(c: Context): JSONObject {
+        flushForegroundTime(c, force = true)
+        return loadRawMap(c)
+    }
+
+    @Synchronized
+    fun importDailyJson(c: Context, incoming: JSONObject) {
+        val clean = JSONObject()
+        val it = incoming.keys()
+        while (it.hasNext()) {
+            val k = it.next()
+            if (k.length != 8 || !k.all { ch -> ch.isDigit() }) continue
+            val src = incoming.optJSONObject(k) ?: continue
+            val dst = JSONObject()
+                .put("ap", maxOf(0, src.optInt("ap", 0)))
+                .put("un", maxOf(0, src.optInt("un", 0)))
+                .put("bp", maxOf(0, src.optInt("bp", 0)))
+                .put("qb", maxOf(0, src.optInt("qb", 0)))
+                .put("el", maxOf(0, src.optInt("el", 0)))
+                .put("bl", maxOf(0, src.optInt("bl", 0)))
+                .put("ws", maxOf(0, src.optInt("ws", 0)))
+            clean.put(k, dst)
+        }
+        saveRawMap(c, clean)
+    }
+
+    /** Returns full map of YMD -> DayStats across up to 12 months, merging legacy cleanStudyDays/bypassDays seamlessly. */
+    fun allDayStats(c: Context): Map<String, DayStats> {
+        val out = HashMap<String, DayStats>()
+        val root = loadRawMap(c)
+        val it = root.keys()
+        while (it.hasNext()) {
+            val k = it.next()
+            val o = root.optJSONObject(k) ?: continue
+            val ds = DayStats(
+                ymd = k,
+                approvedMin = o.optInt("ap", 0),
+                unapprovedMin = o.optInt("un", 0),
+                bypasses = o.optInt("bp", 0),
+                quickBreaks = o.optInt("qb", 0),
+                earlyLocks = o.optInt("el", 0),
+                blocks = o.optInt("bl", 0),
+                sessions = o.optInt("ws", 0)
+            )
+            if (ds.hasActivity()) out[k] = ds
+        }
+
+        // Backwards compatibility: synthesize records for days present only in v1.3.4 clean/bypass sets
+        val legacyClean = Prefs.cleanStudyDays(c)
+        val legacyBypass = Prefs.bypassDays(c)
+        for (ymd in legacyClean) {
+            if (ymd !in out) {
+                out[ymd] = DayStats(ymd, approvedMin = 45, unapprovedMin = 0, bypasses = 0, quickBreaks = 0, earlyLocks = 0, blocks = 0, sessions = 1)
+            }
+        }
+        for (ymd in legacyBypass) {
+            if (ymd !in out) {
+                out[ymd] = DayStats(ymd, approvedMin = 0, unapprovedMin = 0, bypasses = 1, quickBreaks = 0, earlyLocks = 0, blocks = 0, sessions = 1)
+            }
+        }
+        return out
+    }
+
+    fun todayStats(c: Context): DayStats {
+        flushForegroundTime(c, force = false)
+        val ymd = todayYmdStr(c)
+        val root = loadRawMap(c)
+        val o = root.optJSONObject(ymd)
+        val extraAp = (pendingApMs / 60000L).toInt()
+        val extraUn = (pendingUnMs / 60000L).toInt()
+        return DayStats(
+            ymd = ymd,
+            approvedMin = (o?.optInt("ap", 0) ?: 0) + extraAp,
+            unapprovedMin = (o?.optInt("un", 0) ?: 0) + extraUn,
+            bypasses = o?.optInt("bp", 0) ?: 0,
+            quickBreaks = o?.optInt("qb", 0) ?: 0,
+            earlyLocks = o?.optInt("el", 0) ?: 0,
+            blocks = maxOf(o?.optInt("bl", 0) ?: 0, Prefs.blocksToday(c)),
+            sessions = o?.optInt("ws", 0) ?: 0
+        )
+    }
+
+    /** Returns 7 (dayLetter, scoreOrNull) pairs ending today for the Home 7-day strip. */
+    fun last7DaysScores(c: Context): List<Pair<String, Int?>> {
+        val map = allDayStats(c)
+        val todayStat = todayStats(c)
+        val letters = arrayOf("S", "M", "T", "W", "T", "F", "S")
+        val out = ArrayList<Pair<String, Int?>>(7)
+        for (offset in 6 downTo 0) {
+            val cal = TimeGuard.calendarNow(c)
+            cal.add(Calendar.DAY_OF_YEAR, -offset)
+            val ymd = (cal.get(Calendar.YEAR) * 10000 + (cal.get(Calendar.MONTH) + 1) * 100 + cal.get(Calendar.DAY_OF_MONTH)).toString()
+            val dow = (cal.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)
+            val ds = if (offset == 0 && todayStat.hasActivity()) todayStat else map[ymd]
+            out.add(letters[dow] to ds?.score())
+        }
+        return out
+    }
+
+    /**
+     * Smooth matte color gradient from Red (0, very bad) -> Amber (50) -> Pure Green (100, perfect).
+     * Returns muted dark surface color when score is null (no recorded data).
+     */
+    fun scoreColor(score: Int?): Int {
+        if (score == null) return UiTheme.SURFACE_ALT
+        val s = score.coerceIn(0, 100) / 100f
+        // Smooth hue sweep: 2° (red) -> 42° (amber) -> 132° (pure green)
+        val hue = if (s < 0.5f) {
+            2f + (s / 0.5f) * 40f
+        } else {
+            42f + ((s - 0.5f) / 0.5f) * 90f
+        }
+        val sat = 0.66f
+        val value = 0.80f + (s * 0.06f)
+        return Color.HSVToColor(floatArrayOf(hue, sat, value))
+    }
+
+    fun scoreBandLabel(score: Int): String = when {
+        score >= 90 -> "Pure Focus"
+        score >= 75 -> "Strong"
+        score >= 55 -> "Moderate"
+        score >= 35 -> "Slipping"
+        else -> "Off Track"
+    }
+
+    // --- Core Session & Foreground Tracking Tick ---
+
+    fun tick(c: Context) {
+        val now = TimeGuard.nowMillis(c)
+        if (lastTick > 0L && now >= lastTick && now - lastTick < 900) return
+        try { NotificationBatcher.tickTransition(c) } catch (_: Exception) { }
+
+        if (Prefs.checkAndClearExpiredGrace(c)) {
+            Notifier.cancelGraceTimer(c)
+            EventLog.add(c, "10-min grace timer expired — all exception apps locked")
+            LockInTileService.requestUpdate(c)
+            FocusAccessibilityService.enforceNow()
+        }
+
+        val dt = if (lastTick == 0L || now < lastTick) 0L else minOf(now - lastTick, 5000L)
+        lastTick = now
+
+        val vac = Prefs.isVacationActive(c)
+        if (!vac && dt > 0L) {
+            val screenOn = try {
+                (c.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+            } catch (_: Exception) { true }
+            val curFg = fg
+            if (screenOn && curFg.isNotEmpty() && curFg != c.packageName) {
+                try { UsageTimers.addAppUsageMs(c, curFg, dt) } catch (_: Exception) { }
+            }
+        }
+        val hol = Prefs.isHoliday(c)
+        val cur = if (vac) null else Schedule.current(c, hol)
+        val wid = if (cur != null) dayKey(c) + "_" + cur.first else ""
+        val sp = d(c)
+        val prev = sp.getString("activeWin", "") ?: ""
+        if (prev != "" && prev != wid) closeWindow(c, prev)
+        if (cur == null) {
+            if (prev != "") sp.edit().putString("activeWin", "").apply()
+            // Pre-session 5-minute heads-up warning
+            if (!vac && Prefs.preSessionWarningEnabled(c)) {
+                val nx = Schedule.next(c, hol)
+                if (nx != null) {
+                    val minsUntil = nx.first - Schedule.minutesNow(c)
+                    if (minsUntil in 1..5) {
+                        val warnKey = "${dayKey(c)}_${nx.first}"
+                        if (sp.getString("lastWarnedWin", "") != warnKey) {
+                            sp.edit().putString("lastWarnedWin", warnKey).apply()
+                            Notifier.notifyPreSessionWarning(c, nx.first, minsUntil)
+                            EventLog.add(c, "5-min warning: study starts at ${Schedule.fmt(nx.first)}")
+                        }
+                    }
+                }
+            }
+            // Still track approved-app time if Instant Focus is active
+            if (Prefs.isInstantSessionActive(c)) {
+                trackForegroundApp(c, dt)
+            } else {
+                flushForegroundTime(c, force = false)
+            }
+            return
+        }
+        if (prev != wid) openWindow(c, wid)
+
+        if (Prefs.inSession(c)) {
+            trackForegroundApp(c, dt)
+        }
+    }
+
+    private fun trackForegroundApp(c: Context, dt: Long) {
+        if (dt <= 0L) return
+        val screenOn = (c.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+        if (!screenOn) return
+        val safe = safeCache ?: Prefs.safePkgs(c).also { safeCache = it }
+        val pkg = fg
+        if (pkg.isEmpty() || pkg in safe) return
+        val studyPkg = Prefs.resolveStudyAppPkg(c)
+        val isApproved = (pkg in Prefs.approved(c)) || (studyPkg != null && pkg == studyPkg)
+        if (isApproved) {
+            pendingApMs += dt
+        } else {
+            pendingUnMs += dt
+        }
+        flushForegroundTime(c, force = false)
+    }
+
+    private fun openWindow(c: Context, wid: String) {
+        TimeGuard.syncAsync(c, force = true)
+        d(c).edit().putString("activeWin", wid).apply()
+        nm(c).cancel(23)
+        nm(c).cancel(Notifier.BREAK_ID)
+        Notifier.cancelPreSessionWarning(c)
+        recordSessionTouch(c)
+        val cur = Schedule.current(c, Prefs.isHoliday(c))
+        val untilStr = if (cur != null) "Until ${Schedule.fmt(cur.second)} — stay locked in." else "Stay locked in."
+        EventLog.add(c, "Study session started" + if (cur != null) " (Until ${Schedule.fmt(cur.second)})" else "")
+        postSessionNotification(c, 20, "Study Session Started", untilStr, 600000L)
+
+        if (Prefs.graceTimerEnabled(c) && Prefs.graceApps(c).isNotEmpty()) {
+            val until = Prefs.startGraceTimer(c)
+            Notifier.notifyGraceTimer(c, until)
+            EventLog.add(c, "10-min grace timer started for exception apps")
+        }
+        LockInTileService.requestUpdate(c)
+        LockInWidgets.updateAll(c)
+    }
+
+    private fun closeWindow(c: Context, wid: String) {
+        TimeGuard.syncAsync(c, force = true)
+        flushForegroundTime(c, force = true)
+        for (id in listOf(20, 21, 22, 23, 30)) nm(c).cancel(id)
+        Prefs.endGraceTimer(c)
+        Notifier.cancelGraceTimer(c)
+        val dk = dayKey(c)
+        if (wid.startsWith(dk + "_")) {
+            Prefs.markStudyDayCompleted(c)
+            EventLog.add(c, "Study session ended — Break time")
+            Notifier.notifyBreakStarted(c)
+        }
+        LockInTileService.requestUpdate(c)
+        LockInWidgets.updateAll(c)
+    }
+
+    fun summary(c: Context): String {
+        val hol = Prefs.isHoliday(c)
+        var sched = 0
+        for (w in Schedule.windows(c, hol)) sched += w.second - w.first
+        val ds = todayStats(c)
+        val scoreLine = if (ds.hasActivity()) {
+            val sc = ds.score()
+            "Discipline score: $sc/100 (${scoreBandLabel(sc)})"
+        } else {
+            "Discipline score: — (starts with first session)"
+        }
+        return "$scoreLine\n" +
+            "Scheduled: ${sched / 60}h ${sched % 60}m  •  Approved apps: ${ds.approvedMin}m\n" +
+            "Early locks: ${ds.earlyLocks}  •  Bypasses: ${ds.bypasses}  •  Blocked: ${ds.blocks}"
+    }
+
+    private fun postSessionNotification(c: Context, id: Int, title: String, text: String, timeout: Long) {
+        Notifier.channels(c)
+        val openPi = PendingIntent.getActivity(
+            c, 7000 + id, Intent(c, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val b = Notification.Builder(c, Notifier.CH_SESSION)
+            .setSmallIcon(R.drawable.ic_notif_lock)
+            .setColor(Prefs.accentColor(c))
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentIntent(openPi)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+        if (timeout > 0L) b.setTimeoutAfter(timeout)
+        nm(c).notify(id, b.build())
+    }
+}
