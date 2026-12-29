@@ -107,6 +107,7 @@
         <receiver android:name=".QuestionReceiver" android:exported="false" />
         <receiver android:name=".AnswerReceiver" android:exported="false" />
         <receiver android:name=".GraceLockReceiver" android:exported="false" />
+        <receiver android:name=".UpdateCheckReceiver" android:exported="false" />
         <provider
             android:name=".ApkFileProvider"
             android:authorities="com.lockin.app.apkprovider"

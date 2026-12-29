@@ -47,9 +47,11 @@ object AppUpdater {
     )
 
     @Volatile var latestAvailable: ReleaseInfo? = null
-    @Volatile private var checkedThisProcess = false
+    @Volatile private var lastCheckMs = 0L
     @Volatile private var checkingNow = false
+    @Volatile private var dismissedTag: String? = null
     @Volatile private var pendingInstallFile: File? = null
+    private const val AUTO_CHECK_COOLDOWN_MS = 2 * 60_000L
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -104,22 +106,35 @@ object AppUpdater {
         return isSemverNewer(info.tagName, currentVersionName(c))
     }
 
+    fun resetDismissedOnFreshLaunch() {
+        dismissedTag = null
+        lastCheckMs = 0L
+    }
+
+    fun shouldAutoPrompt(info: ReleaseInfo): Boolean = dismissedTag != info.tagName
+
+    fun markDismissed(info: ReleaseInfo) {
+        dismissedTag = info.tagName
+    }
+
     /**
      * Checks GitHub Releases for a newer APK on a background thread.
-     * When [manual] is false, runs at most once per app launch.
+     * Automatically re-checks on every fresh launch and whenever the app is reopened after a short cooldown.
      */
     fun checkForUpdate(
         c: Context,
         manual: Boolean = false,
+        force: Boolean = false,
         onResult: (update: ReleaseInfo?, error: String?) -> Unit
     ) {
-        if (!manual && checkedThisProcess) {
+        val now = System.currentTimeMillis()
+        if (!manual && !force && lastCheckMs > 0L && (now - lastCheckMs) < AUTO_CHECK_COOLDOWN_MS) {
             onResult(latestAvailable, null)
             return
         }
         if (checkingNow) return
         checkingNow = true
-        if (!manual) checkedThisProcess = true
+        lastCheckMs = now
 
         val appCtx = c.applicationContext
         Thread {
@@ -192,8 +207,11 @@ object AppUpdater {
     }
 
     /** Displays the matte-dark "Update Available" dialog with Update Now / Later choices. */
+    @Volatile private var activeDialog: Dialog? = null
+
     fun showUpdateDialog(activity: Activity, info: ReleaseInfo, onDismissed: (() -> Unit)? = null) {
         if (activity.isFinishing || activity.isDestroyed) return
+        if (activeDialog?.isShowing == true) return
         val dp = { v: Int -> UiTheme.dp(activity, v) }
 
         val dialog = Dialog(activity)
@@ -239,6 +257,7 @@ object AppUpdater {
         }
 
         val laterBtn = UiTheme.pillButton(activity, "Later", UiTheme.PillStyle.SECONDARY) {
+            markDismissed(info)
             dialog.dismiss()
             onDismissed?.invoke()
         }
@@ -253,11 +272,13 @@ object AppUpdater {
             addView(card)
         }
         dialog.setContentView(wrap)
+        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        activeDialog = dialog
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         dialog.show()
     }
 
-    private fun startDownloadAndInstall(activity: Activity, info: ReleaseInfo) {
+    fun startDownloadAndInstall(activity: Activity, info: ReleaseInfo) {
         if (activity.isFinishing || activity.isDestroyed) return
         val dp = { v: Int -> UiTheme.dp(activity, v) }
         val acc = UiTheme.accent(activity)

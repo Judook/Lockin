@@ -10,6 +10,7 @@ class QuestionReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         TimeGuard.syncAsync(c)
         Alarms.scheduleQuestion(c)
+        Alarms.scheduleDailyUpdateCheck(c)
         if (Prefs.isVacationActive(c)) {
             (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(Notifier.ASK_ID)
             return
@@ -56,6 +57,22 @@ class BootReceiver : BroadcastReceiver() {
             val n = Schedule.minutesNow(c)
             if (!Prefs.isAnswered(c) && !Prefs.isVacationActive(c) && n >= 285 && n < 1365) {
                 Notifier.askToday(c)
+            }
+        }
+    }
+}
+
+class UpdateCheckReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        Alarms.scheduleDailyUpdateCheck(c)
+        val pending = goAsync()
+        AppUpdater.checkForUpdate(c.applicationContext, manual = false, force = true) { update, _ ->
+            try {
+                if (update != null) {
+                    Notifier.notifyUpdateAvailable(c.applicationContext, update)
+                }
+            } finally {
+                pending.finish()
             }
         }
     }

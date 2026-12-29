@@ -15,11 +15,13 @@ object Notifier {
     const val DISTRACT_ID = 25
     const val GRACE_ID = 26
     const val PRE_SESSION_ID = 27
+    const val UPDATE_ID = 28
 
     const val CH_ASK = "ask_v2"
     const val CH_SESSION = "session_v2"
     const val CH_NUDGE = "nudge_v2"
     const val CH_GUARD = "guard"
+    const val CH_UPDATES = "updates_v1"
 
     fun channels(c: Context) {
         val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -54,6 +56,13 @@ object Notifier {
             NotificationChannel(CH_GUARD, "Backup monitor (Accessibility off)", NotificationManager.IMPORTANCE_MIN).apply {
                 setShowBadge(false)
                 description = "Used only when Accessibility service is disabled."
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_UPDATES, "App updates", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Daily notification when a newer LockIn release is available on GitHub."
+                setSound(soundUri, audioAttrs)
+                enableVibration(true)
             }
         )
         // Clean up legacy silent/old channels
@@ -188,5 +197,36 @@ object Notifier {
             .setTimeoutAfter(300000L)
             .build()
         (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(DISTRACT_ID, n)
+    }
+
+    /** Sends a notification with a "Download Update" action button when a newer GitHub Release is found. */
+    fun notifyUpdateAvailable(c: Context, info: AppUpdater.ReleaseInfo) {
+        channels(c)
+        val dlIntent = Intent(c, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra("trigger_update_download", true)
+        }
+        val dlPi = PendingIntent.getActivity(
+            c, 2801, dlIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val dlAction = Notification.Action.Builder(null, "Download Update", dlPi).build()
+        val body = "${info.releaseName} is ready to download and install in-place."
+        val n = Notification.Builder(c, CH_UPDATES)
+            .setSmallIcon(R.drawable.ic_notif_lock)
+            .setColor(Prefs.accentColor(c))
+            .setContentTitle("Update Available — ${info.tagName}")
+            .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setContentIntent(dlPi)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .addAction(dlAction)
+            .build()
+        (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(UPDATE_ID, n)
+    }
+
+    fun cancelUpdateAvailable(c: Context) {
+        (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(UPDATE_ID)
     }
 }

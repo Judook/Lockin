@@ -256,6 +256,7 @@ class MainActivity : Activity() {
         setContentView(outerFrame)
 
         Alarms.scheduleQuestion(this)
+        Alarms.scheduleDailyUpdateCheck(this)
         if (!Prefs.isAnswered(this) && !Prefs.isVacationActive(this) && Schedule.minutesNow(this) >= 285 && notifOk()) {
             val sp = getSharedPreferences("focus", Context.MODE_PRIVATE)
             val ymd = Prefs.todayYmd(this)
@@ -268,14 +269,9 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33 && !notifOk()) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
-        AppUpdater.checkForUpdate(this, manual = false) { update, _ ->
-            updateCheckButtonUi()
-            val gateOpen = ::permGateOverlay.isInitialized && permGateOverlay.visibility == View.VISIBLE
-            if (update != null && !gateOpen) {
-                AppUpdater.showUpdateDialog(this, update) {
-                    updateCheckButtonUi()
-                }
-            }
+        AppUpdater.resetDismissedOnFreshLaunch()
+        if (intent?.getBooleanExtra("trigger_update_download", false) == true) {
+            handleUpdateDownloadIntent(intent)
         }
 
         if (b == null && Prefs.animationsEnabled(this)) {
@@ -3484,7 +3480,42 @@ class MainActivity : Activity() {
         LockInWidgets.updateAll(this)
         AppUpdater.resumePendingInstallIfReady(this)
         updateCheckButtonUi()
+        AppUpdater.checkForUpdate(this, manual = false) { update, _ ->
+            updateCheckButtonUi()
+            val gateOpen = ::permGateOverlay.isInitialized && permGateOverlay.visibility == View.VISIBLE
+            if (update != null && !gateOpen && AppUpdater.shouldAutoPrompt(update)) {
+                AppUpdater.showUpdateDialog(this, update) {
+                    updateCheckButtonUi()
+                }
+            }
+        }
         h.post(tick)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent?.getBooleanExtra("trigger_update_download", false) == true) {
+            setIntent(intent)
+            handleUpdateDownloadIntent(intent)
+        }
+    }
+
+    private fun handleUpdateDownloadIntent(i: Intent) {
+        i.removeExtra("trigger_update_download")
+        Notifier.cancelUpdateAvailable(this)
+        val cached = AppUpdater.latestAvailable
+        if (cached != null) {
+            AppUpdater.startDownloadAndInstall(this, cached)
+            return
+        }
+        AppUpdater.checkForUpdate(this, manual = true) { update, err ->
+            updateCheckButtonUi()
+            when {
+                update != null -> AppUpdater.startDownloadAndInstall(this, update)
+                err != null -> Toast.makeText(this, err, Toast.LENGTH_SHORT).show()
+                else -> Toast.makeText(this, "LockIn is already up to date.", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     override fun onPause() {

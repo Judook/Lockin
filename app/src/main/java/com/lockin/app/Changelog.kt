@@ -11,9 +11,25 @@ object Changelog {
         val notes: List<String>
     )
 
-    const val LATEST_VERSION = "v1.5.3.1"
+    const val LATEST_VERSION = "v1.5.4.1"
 
     val releases = listOf(
+        Release(
+            version = "v1.5.4.1",
+            headline = "Daily Background Update Check & Download Notification",
+            notes = listOf(
+                "Added a daily background update check (10:00 AM via AlarmManager, rescheduled automatically on reboot and app updates).",
+                "When a newer GitHub Release is found, LockIn sends a notification with a \"Download Update\" button that opens LockIn and starts the in-app download and install right away."
+            )
+        ),
+        Release(
+            version = "v1.5.4",
+            headline = "Automatic Update Check Every Time LockIn Opens",
+            notes = listOf(
+                "Fixed the background update checker so it runs reliably whenever LockIn is opened normally (including when Android keeps the app process alive in the background).",
+                "Added smart duplicate-dialog suppression if you tap Later on the current release, resetting cleanly on a fresh launch or when a newer release is published."
+            )
+        ),
         Release(
             version = "v1.5.3.1",
             headline = "Fairer Anti-Farm Discipline Scoring & Early Session Start",
