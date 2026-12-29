@@ -62,7 +62,8 @@ jobs:
       - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: "v${VERSION_NAME}-b${VERSION_CODE}"
-          name: "LockIn ${VERSION_NAME} (Build ${VERSION_CODE})"
-          files: "LockIn-${VERSION_NAME}-b${VERSION_CODE}.apk"
+          tag_name: "v${{ env.VERSION_NAME }}-b${{ env.VERSION_CODE }}"
+          name: "LockIn ${{ env.VERSION_NAME }} (Build ${{ env.VERSION_CODE }})"
+          files: "LockIn-${{ env.VERSION_NAME }}-b${{ env.VERSION_CODE }}.apk"
           generate_release_notes: true
+          
