@@ -11,14 +11,14 @@ object Changelog {
         val notes: List<String>
     )
 
-    const val LATEST_VERSION = "v1.5.3"
+    const val LATEST_VERSION = "v1.5.3.1"
 
     val releases = listOf(
         Release(
-            version = "v1.5.3",
+            version = "v1.5.3.1",
             headline = "Fairer Anti-Farm Discipline Scoring & Early Session Start",
             notes = listOf(
-                "Added "End Break Early" on the Home screen during normal break gaps between study sessions so you can start the next scheduled session immediately and earn fair, capped discipline credit.",
+                "Added \"End Break Early\" on the Home screen during normal break gaps between study sessions so you can start the next scheduled session immediately and earn fair, capped discipline credit.",
                 "Rebalanced Discipline Score to be completely fair and anti-farm: early-ended Extra Breaks, Grace Timers, and Normal Breaks award time-proportional credit (+1 pt per 4 min saved, capped at 30m per gap and +12 pts/day).",
                 "Unused Extra Breaks now automatically award a passive bonus once their window closes, removing any incentive to start and immediately cancel a break.",
                 "Ending a Quick Break or Emergency Bypass early only recovers a capped fraction of its penalty (always net negative, impossible to farm), while a focused student with 80m+ approved study time reaches 100 smoothly."
