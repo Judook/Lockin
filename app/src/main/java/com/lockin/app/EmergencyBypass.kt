@@ -17,7 +17,7 @@ import android.widget.Toast
  * 5-question MCQ Emergency Bypass:
  * - Zero waiting timer
  * - Focuses on whether bypassing right now is genuinely essential
- * - Max 5 bypasses per week, each unlocking for 30 minutes (or 12 hours when enabled in Settings)
+ * - Max 5 bypasses per week; asks 30 minutes (-18 pts) or 12 hours (-45 pts) when taking a bypass
  */
 object EmergencyBypass {
     private data class Mcq(
@@ -89,8 +89,8 @@ object EmergencyBypass {
             return
         }
 
-        val is12h = Prefs.extendedBypassEnabled(activity)
-        val questions = buildQuestions(is12h)
+        var is12h = false
+        var questions: List<Mcq> = emptyList()
 
         val dialog = Dialog(activity)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -172,7 +172,7 @@ object EmergencyBypass {
                         }
                     } else {
                         dialog.dismiss()
-                        if (Prefs.activateBypass(activity)) {
+                        if (Prefs.activateBypass(activity, is12h)) {
                             val durLabel = if (is12h) "12 hours" else "30 minutes"
                             NotificationBatcher.tickTransition(activity)
                             EventLog.add(activity, "Emergency bypass unlocked ($durLabel)")
@@ -198,7 +198,49 @@ object EmergencyBypass {
             }
         }
 
-        renderQuestion()
+        fun renderDurationChoice() {
+            progressText.text = "Emergency Bypass  •  Choose Length  •  $rem left this week"
+            questionText.text = "How long do you need to bypass LockIn?"
+            optionsBox.removeAllViews()
+
+            val choices = listOf(
+                Triple("30 Minutes  (-18 discipline pts)", false, UiTheme.PillStyle.SECONDARY),
+                Triple("12 Hours  (-45 discipline pts)", true, UiTheme.PillStyle.DANGER)
+            )
+            for ((label, choose12h, style) in choices) {
+                val btn = UiTheme.pillButton(activity, label, style, compact = false) {
+                    is12h = choose12h
+                    questions = buildQuestions(is12h)
+                    idx = 0
+                    if (Prefs.animationsEnabled(activity)) {
+                        card.animate().alpha(0f).setDuration(100L).withEndAction {
+                            renderQuestion()
+                            card.translationY = UiTheme.dp(activity, 8).toFloat()
+                            card.animate()
+                                .alpha(1f)
+                                .translationY(0f)
+                                .setDuration(180L)
+                                .setInterpolator(UiTheme.easeOutExpo())
+                                .start()
+                        }.start()
+                    } else {
+                        renderQuestion()
+                    }
+                }.apply {
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    textAlignment = TextView.TEXT_ALIGNMENT_VIEW_START
+                    setPadding(
+                        UiTheme.dp(activity, 18),
+                        UiTheme.dp(activity, 14),
+                        UiTheme.dp(activity, 18),
+                        UiTheme.dp(activity, 14)
+                    )
+                }
+                optionsBox.addView(btn, UiTheme.fullWidthLp(activity, topMarginDp = 10))
+            }
+        }
+
+        renderDurationChoice()
         dialog.show()
     }
 }

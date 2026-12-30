@@ -158,7 +158,6 @@ class MainActivity : Activity() {
     private lateinit var defaultStudyAppBtn: Button
     private lateinit var batchNotifBtn: Button
     private lateinit var approvedBtn: Button
-    private lateinit var extendedBypassBtn: Button
     private lateinit var graceTimerBtn: Button
     private lateinit var examCountdownBtn: Button
     private lateinit var preSessionWarnBtn: Button
@@ -485,8 +484,9 @@ class MainActivity : Activity() {
         relockBtn = UiTheme.pillButton(this, "Re-lock Now", UiTheme.PillStyle.PRIMARY) {
             if (Prefs.isBypassActive(this)) {
                 val savedSec = Prefs.bypassRemainingSeconds(this)
-                val totalSec = if (Prefs.extendedBypassEnabled(this)) 720 * 60 else 30 * 60
-                Discipline.recordBypassEndedEarlySeconds(this, savedSec, totalSec)
+                val is12h = Prefs.isActiveBypass12h(this)
+                val totalSec = if (is12h) 12 * 3600 else 30 * 60
+                Discipline.recordBypassEndedEarlySeconds(this, savedSec, totalSec, is12h)
             }
             Prefs.cancelBypass(this)
             EventLog.add(this, "Re-locked early")
@@ -1581,16 +1581,6 @@ class MainActivity : Activity() {
         }
         blockCard.addView(UiTheme.buttonRow(this, batchNotifBtn, approvedBtn, topMarginDp = 12))
 
-        extendedBypassBtn = UiTheme.pillButton(this, "", UiTheme.PillStyle.SECONDARY, compact = true) {
-            if (Prefs.inSession(this)) {
-                Toast.makeText(this, "Bypass duration can only be changed during break times.", Toast.LENGTH_SHORT).show()
-                return@pillButton
-            }
-            val next = !Prefs.extendedBypassEnabled(this)
-            Prefs.setExtendedBypassEnabled(this, next)
-            EventLog.add(this, if (next) "Weekly bypass set to 12 hours" else "Weekly bypass set to 30 minutes")
-            updateRedirectButtons()
-        }
         graceTimerBtn = UiTheme.pillButton(this, "", UiTheme.PillStyle.SECONDARY, compact = true) {
             if (Prefs.inSession(this)) {
                 Toast.makeText(this, "Grace timer can only be changed during break times.", Toast.LENGTH_SHORT).show()
@@ -1602,7 +1592,7 @@ class MainActivity : Activity() {
             EventLog.add(this, if (next) "Enabled 10-min grace timer" else "Disabled 10-min grace timer")
             updateRedirectButtons()
         }
-        blockCard.addView(UiTheme.buttonRow(this, extendedBypassBtn, graceTimerBtn, topMarginDp = 12))
+        blockCard.addView(graceTimerBtn, UiTheme.fullWidthLp(this, topMarginDp = 12))
 
         examCountdownBtn = UiTheme.pillButton(this, "", UiTheme.PillStyle.SECONDARY, compact = true) {
             showCountdownEditor()
@@ -2392,10 +2382,6 @@ class MainActivity : Activity() {
         batchNotifBtn.text = if (batchOn) "Batch Notifs: ON" else "Batch Notifs: OFF"
         UiTheme.stylePill(this, batchNotifBtn, if (batchOn) UiTheme.PillStyle.PRIMARY else UiTheme.PillStyle.SECONDARY)
 
-        val ext12h = Prefs.extendedBypassEnabled(this)
-        extendedBypassBtn.text = if (ext12h) "Bypass: 12 Hours" else "Bypass: 30 Min"
-        UiTheme.stylePill(this, extendedBypassBtn, if (ext12h) UiTheme.PillStyle.PRIMARY else UiTheme.PillStyle.SECONDARY)
-
         val graceOn = Prefs.graceTimerEnabled(this)
         graceTimerBtn.text = if (graceOn) "Grace Timer: ON" else "Grace Timer: OFF"
         UiTheme.stylePill(this, graceTimerBtn, if (graceOn) UiTheme.PillStyle.PRIMARY else UiTheme.PillStyle.SECONDARY)
@@ -3183,7 +3169,6 @@ class MainActivity : Activity() {
         startInstantBtn.isEnabled = !instantActive && !inActiveFocus
         cancelInstantBtn.isEnabled = instantActive
         restoreBackupBtn.isEnabled = editableNow
-        extendedBypassBtn.isEnabled = editableNow
         graceTimerBtn.isEnabled = editableNow
         autoRedirectBtn.isEnabled = editableNow
         defaultStudyAppBtn.isEnabled = editableNow

@@ -490,22 +490,28 @@ object Prefs {
         return if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}m"
     }
 
-    fun activateBypass(c: Context): Boolean {
+    fun isActiveBypass12h(c: Context): Boolean = sp(c).getBoolean("bypass_active_12h", false)
+
+    fun activateBypass(c: Context, is12h: Boolean = false): Boolean {
         val used = bypassesUsedThisWeek(c)
         if (used >= MAX_WEEKLY_BYPASSES) return false
-        val dur = if (extendedBypassEnabled(c)) EXTENDED_BYPASS_DURATION_MS else BYPASS_DURATION_MS
+        val dur = if (is12h) EXTENDED_BYPASS_DURATION_MS else BYPASS_DURATION_MS
         val until = TimeGuard.nowMillis(c) + dur
         sp(c).edit()
             .putInt("bypass_wk_" + weekKey(c), used + 1)
             .putLong("bypass_until", until)
+            .putBoolean("bypass_active_12h", is12h)
             .apply()
         markBypassDay(c)
-        Discipline.recordBypass(c)
+        Discipline.recordBypass(c, is12h)
         return true
     }
 
     fun cancelBypass(c: Context) {
-        sp(c).edit().putLong("bypass_until", 0L).apply()
+        sp(c).edit()
+            .putLong("bypass_until", 0L)
+            .putBoolean("bypass_active_12h", false)
+            .apply()
     }
 
     // --- Block Screen, Notifications & Animations Settings ---

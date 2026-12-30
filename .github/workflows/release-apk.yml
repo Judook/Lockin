@@ -37,7 +37,7 @@ jobs:
       - name: Calculate auto-incrementing versionCode
         run: |
           NEW_VERSION_CODE=$((24 + GITHUB_RUN_NUMBER))
-          VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts || echo "1.5.4.2-lockin")
+          VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts || echo "1.5.5-lockin")
           echo "VERSION_CODE=$NEW_VERSION_CODE" >> "$GITHUB_ENV"
           echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
           echo "Building versionName=$VERSION_NAME, versionCode=$NEW_VERSION_CODE"

@@ -11,9 +11,17 @@ object Changelog {
         val notes: List<String>
     )
 
-    const val LATEST_VERSION = "v1.5.4.2"
+    const val LATEST_VERSION = "v1.5.5"
 
     val releases = listOf(
+        Release(
+            version = "v1.5.5",
+            headline = "On-Demand Bypass Length Picker & Scaled Penalties",
+            notes = listOf(
+                "Removed the predefined 30m/12h bypass toggle from Settings; Emergency Bypass now asks whether you want 30 minutes or 12 hours when you start a bypass.",
+                "Scaled Discipline Score deductions to the chosen bypass length (-18 pts for 30 minutes, -45 pts for 12 hours) with proportional early re-lock recovery (up to +6 pts or +15 pts)."
+            )
+        ),
         Release(
             version = "v1.5.4.2",
             headline = "Accurate Time-Based Break Skip Scoring",
