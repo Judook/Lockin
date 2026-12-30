@@ -11,9 +11,18 @@ object Changelog {
         val notes: List<String>
     )
 
-    const val LATEST_VERSION = "v1.5.4.1.1"
+    const val LATEST_VERSION = "v1.5.4.2"
 
     val releases = listOf(
+        Release(
+            version = "v1.5.4.2",
+            headline = "Accurate Time-Based Break Skip Scoring",
+            notes = listOf(
+                "Tracked saved break time to the exact second across normal breaks, extra breaks, and exception grace timers so partial minutes accumulate instead of dropping to zero.",
+                "Used half-up rounding for break-skip points and quick-break/bypass early-end recovery while keeping all existing anti-farm caps unchanged.",
+                "Fixed grace-timer early-lock deduplication when a session window key was empty, and synced unused extra-break credit whenever Home stats refresh."
+            )
+        ),
         Release(
             version = "v1.5.4.1.1",
             headline = "Daily Background Update Check & Download Notification",

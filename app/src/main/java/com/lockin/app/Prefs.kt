@@ -108,6 +108,12 @@ object Prefs {
 
     fun isExtraBreakActive(c: Context): Boolean = TimeGuard.nowMillis(c) < extraBreakUntil(c)
 
+    fun extraBreakRemainingSeconds(c: Context): Int {
+        val rem = extraBreakUntil(c) - TimeGuard.nowMillis(c)
+        if (rem <= 0L) return 0
+        return (rem / 1000L).toInt()
+    }
+
     fun extraBreakRemainingMinutes(c: Context): Int {
         val rem = extraBreakUntil(c) - TimeGuard.nowMillis(c)
         if (rem <= 0L) return 0
@@ -408,22 +414,22 @@ object Prefs {
         !isVacationActive(c) && TimeGuard.nowMillis(c) < earlySessionUntilMs(c)
 
     fun startEarlySession(c: Context, nextStartMin: Int, nextEndMin: Int): Int {
-        val nowMin = Schedule.minutesNow(c)
-        val savedMin = maxOf(0, nextStartMin - nowMin)
-        if (savedMin <= 0) return 0
         val cal = TimeGuard.calendarNow(c).apply {
             set(Calendar.HOUR_OF_DAY, nextStartMin / 60)
             set(Calendar.MINUTE, nextStartMin % 60)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
-        val untilMs = maxOf(TimeGuard.nowMillis(c) + 60_000L, cal.timeInMillis)
+        val nowMs = TimeGuard.nowMillis(c)
+        val savedSec = ((cal.timeInMillis - nowMs) / 1000L).toInt().coerceAtLeast(0)
+        if (savedSec <= 0) return 0
+        val untilMs = maxOf(nowMs + 60_000L, cal.timeInMillis)
         sp(c).edit()
             .putLong("early_session_until", untilMs)
             .putInt("early_session_target_min", nextEndMin)
             .apply()
-        Discipline.recordNormalBreakEndedEarly(c, "${todayYmd(c)}_${nextStartMin}", savedMin)
-        return savedMin
+        Discipline.recordNormalBreakEndedEarlySeconds(c, "${todayYmd(c)}_${nextStartMin}", savedSec)
+        return ((savedSec + 30) / 60).coerceAtLeast(1)
     }
 
     /** True when inside a scheduled timetable window or an early-started session (and not on vacation). */
@@ -466,6 +472,12 @@ object Prefs {
     fun bypassUntil(c: Context): Long = sp(c).getLong("bypass_until", 0L)
 
     fun isBypassActive(c: Context): Boolean = TimeGuard.nowMillis(c) < bypassUntil(c)
+
+    fun bypassRemainingSeconds(c: Context): Int {
+        val rem = bypassUntil(c) - TimeGuard.nowMillis(c)
+        if (rem <= 0L) return 0
+        return (rem / 1000L).toInt()
+    }
 
     fun bypassRemainingMinutes(c: Context): Int {
         val rem = bypassUntil(c) - TimeGuard.nowMillis(c)

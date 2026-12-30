@@ -484,9 +484,9 @@ class MainActivity : Activity() {
         }
         relockBtn = UiTheme.pillButton(this, "Re-lock Now", UiTheme.PillStyle.PRIMARY) {
             if (Prefs.isBypassActive(this)) {
-                val savedMin = Prefs.bypassRemainingMinutes(this)
-                val totalMin = if (Prefs.extendedBypassEnabled(this)) 720 else 30
-                Discipline.recordBypassEndedEarly(this, savedMin, totalMin)
+                val savedSec = Prefs.bypassRemainingSeconds(this)
+                val totalSec = if (Prefs.extendedBypassEnabled(this)) 720 * 60 else 30 * 60
+                Discipline.recordBypassEndedEarlySeconds(this, savedSec, totalSec)
             }
             Prefs.cancelBypass(this)
             EventLog.add(this, "Re-locked early")
@@ -496,8 +496,8 @@ class MainActivity : Activity() {
         }
         endExtraBreakBtn = UiTheme.pillButton(this, "End Extra Break Early", UiTheme.PillStyle.PRIMARY) {
             if (Prefs.isExtraBreakActive(this)) {
-                val savedMin = Prefs.extraBreakRemainingMinutes(this)
-                Discipline.recordExtraBreakEndedEarly(this, savedMin)
+                val savedSec = Prefs.extraBreakRemainingSeconds(this)
+                Discipline.recordExtraBreakEndedEarlySeconds(this, savedSec)
             }
             Prefs.cancelExtraBreak(this)
             EventLog.add(this, "Ended extra break early")
@@ -518,8 +518,8 @@ class MainActivity : Activity() {
         }
         lockGraceNowBtn = UiTheme.pillButton(this, "Lock Exception Apps Now", UiTheme.PillStyle.DANGER, compact = true) {
             if (Prefs.isGraceActive(this)) {
-                val savedMin = Prefs.graceRemainingSeconds(this) / 60
-                Discipline.recordGraceEndedEarly(this, savedMin)
+                val savedSec = Prefs.graceRemainingSeconds(this)
+                Discipline.recordGraceEndedEarlySeconds(this, savedSec)
             }
             Prefs.endGraceTimer(this)
             Notifier.cancelGraceTimer(this)

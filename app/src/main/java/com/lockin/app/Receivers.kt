@@ -36,8 +36,8 @@ class AnswerReceiver : BroadcastReceiver() {
 class GraceLockReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         if (Prefs.isGraceActive(c)) {
-            val savedMin = Prefs.graceRemainingSeconds(c) / 60
-            Discipline.recordGraceEndedEarly(c, savedMin)
+            val savedSec = Prefs.graceRemainingSeconds(c)
+            Discipline.recordGraceEndedEarlySeconds(c, savedSec)
         }
         Prefs.endGraceTimer(c)
         Notifier.cancelGraceTimer(c)
