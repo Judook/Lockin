@@ -10,17 +10,21 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.view.View
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
 /**
  * Minimal, theme-matched daily Discipline Score curve view for the Home screen.
- * Uses monotone cubic Hermite interpolation so curves stay smooth without overshooting 0..100.
+ * Anchored from 12:00 AM (base score 80) on the left to the current live time on the right,
+ * using minute-wise hold points + monotone cubic Hermite interpolation so flat spans stay flat
+ * and score changes curve smoothly at their exact timestamps without overshooting 0..100.
  */
 class ScoreCurveView(context: Context) : View(context) {
     private var points: List<Discipline.ScorePoint> = emptyList()
     private var lastAccent: Int = 0
     private var lastFontKey: String = ""
+    private var lastMinuteBucket: Long = -1L
 
     private val bgRect = RectF()
     private val curvePath = Path()
@@ -45,10 +49,6 @@ class ScoreCurveView(context: Context) : View(context) {
     private val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = UiTheme.TEXT_SECONDARY
     }
-    private val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = UiTheme.TEXT_SECONDARY
-        textAlign = Paint.Align.CENTER
-    }
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -71,15 +71,28 @@ class ScoreCurveView(context: Context) : View(context) {
     fun setPoints(newPoints: List<Discipline.ScorePoint>) {
         val accent = UiTheme.accent(context)
         val fontKey = Prefs.fontKey(context)
-        if (points == newPoints && lastAccent == accent && lastFontKey == fontKey) return
+        val minuteBucket = TimeGuard.nowMillis(context) / 60_000L
+        if (points == newPoints && lastAccent == accent && lastFontKey == fontKey && lastMinuteBucket == minuteBucket) {
+            return
+        }
         points = newPoints
         lastAccent = accent
         lastFontKey = fontKey
+        lastMinuteBucket = minuteBucket
         invalidate()
     }
 
     private fun formatTime(ms: Long): String =
         SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(ms))
+
+    private fun midnightMillis(): Long {
+        val cal = TimeGuard.calendarNow(context)
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -101,21 +114,12 @@ class ScoreCurveView(context: Context) : View(context) {
         labelPaint.textSize = spF(9.5f)
         timePaint.typeface = tf
         timePaint.textSize = spF(9.5f)
-        emptyPaint.typeface = tf
-        emptyPaint.textSize = spF(12f)
 
         val inset = dpF(0.5f)
         val radius = dpF(14f)
         bgRect.set(inset, inset, w - inset, h - inset)
         canvas.drawRoundRect(bgRect, radius, radius, bgPaint)
         canvas.drawRoundRect(bgRect, radius, radius, borderPaint)
-
-        if (points.isEmpty()) {
-            val fm = emptyPaint.fontMetrics
-            val cy = h / 2f - (fm.ascent + fm.descent) / 2f
-            canvas.drawText("Score curve starts with today's first activity", w / 2f, cy, emptyPaint)
-            return
-        }
 
         val padLeft = dpF(32f)
         val padRight = dpF(14f)
@@ -138,33 +142,54 @@ class ScoreCurveView(context: Context) : View(context) {
             canvas.drawText(v.toString(), dpF(10f), y + labelOffY, labelPaint)
         }
 
-        // Map timestamps onto X-axis
-        val n = points.size
-        val xs = FloatArray(n)
-        val ys = FloatArray(n)
-        if (n == 1) {
-            xs[0] = padLeft + plotW
-            ys[0] = yFor(points[0].score)
-            // Flat reference line from start to current dot
-            canvas.drawLine(padLeft, ys[0], xs[0], ys[0], linePaint)
-            canvas.drawCircle(xs[0], ys[0], dpF(4f), dotPaint)
-            canvas.drawCircle(xs[0], ys[0], dpF(4f), dotRingPaint)
-            timePaint.textAlign = Paint.Align.RIGHT
-            canvas.drawText(formatTime(points[0].timeMs), w - padRight, h - dpF(7f), timePaint)
-            return
+        val tMin = midnightMillis()
+        val nowMs = maxOf(TimeGuard.nowMillis(context), tMin + 60_000L)
+        val span = (nowMs - tMin).coerceAtLeast(60_000L)
+
+        // Filter & sort today's real score-change points within [tMin, nowMs]
+        val realChanges = points
+            .map { Discipline.ScorePoint(it.timeMs.coerceIn(tMin, nowMs), it.score.coerceIn(0, 100)) }
+            .sortedBy { it.timeMs }
+
+        // Build minute-wise series:
+        // Start at 12:00 AM with base score 80, hold previous score up to 1 min before each change,
+        // and extend flat from the last change to the live current time on the right edge.
+        val series = ArrayList<Discipline.ScorePoint>(realChanges.size * 2 + 2)
+        val eventPoints = ArrayList<Discipline.ScorePoint>(realChanges.size)
+        series.add(Discipline.ScorePoint(tMin, 80))
+
+        for (pt in realChanges) {
+            val prev = series.last()
+            if (pt.timeMs <= prev.timeMs) {
+                if (pt.score != prev.score) {
+                    series[series.lastIndex] = Discipline.ScorePoint(prev.timeMs, pt.score)
+                }
+                continue
+            }
+            // Hold the previous score flat until 1 minute before the new change for minute-wise precision
+            val holdTime = pt.timeMs - 60_000L
+            if (pt.score != prev.score && holdTime > prev.timeMs) {
+                series.add(Discipline.ScorePoint(holdTime, prev.score))
+            }
+            series.add(pt)
+            if (pt.score != prev.score) {
+                eventPoints.add(pt)
+            }
         }
 
-        val tMin = points.first().timeMs
-        val tMax = points.last().timeMs
-        val span = (tMax - tMin).coerceAtLeast(0L)
+        // Extend to the current live time on the right edge
+        val tail = series.last()
+        if (nowMs > tail.timeMs) {
+            series.add(Discipline.ScorePoint(nowMs, tail.score))
+        }
+
+        val n = series.size
+        val xs = FloatArray(n)
+        val ys = FloatArray(n)
         for (i in 0 until n) {
-            val frac = if (span >= 1000L) {
-                ((points[i].timeMs - tMin).toFloat() / span.toFloat()).coerceIn(0f, 1f)
-            } else {
-                i.toFloat() / (n - 1).toFloat()
-            }
+            val frac = ((series[i].timeMs - tMin).toFloat() / span.toFloat()).coerceIn(0f, 1f)
             xs[i] = padLeft + frac * plotW
-            ys[i] = yFor(points[i].score)
+            ys[i] = yFor(series[i].score)
         }
 
         // Compute monotone cubic Hermite tangents (Fritsch-Carlson) for smooth, overshoot-free curve
@@ -221,26 +246,28 @@ class ScoreCurveView(context: Context) : View(context) {
         // Draw smooth curve
         canvas.drawPath(curvePath, linePaint)
 
-        // Minimal point markers (avoid clutter if many points)
-        if (n <= 24) {
-            val smallR = dpF(2.4f)
-            for (i in 0 until n - 1) {
-                canvas.drawCircle(xs[i], ys[i], smallR, dotPaint)
+        // Subtle dots only on actual score-change events (avoid clutter if many points)
+        if (eventPoints.size <= 24) {
+            val smallR = dpF(2.2f)
+            for (ep in eventPoints) {
+                val ex = padLeft + ((ep.timeMs - tMin).toFloat() / span.toFloat()).coerceIn(0f, 1f) * plotW
+                val ey = yFor(ep.score)
+                canvas.drawCircle(ex, ey, smallR, dotPaint)
             }
         }
-        // Highlight latest point
+        // Highlight current live score dot on the right edge
         canvas.drawCircle(xs[n - 1], ys[n - 1], dpF(4f), dotPaint)
         canvas.drawCircle(xs[n - 1], ys[n - 1], dpF(4f), dotRingPaint)
 
-        // Minimal bottom time labels
+        // Bottom time labels: always 12:00 AM on the left, live current time on the right
         val baseY = h - dpF(7f)
         timePaint.textAlign = Paint.Align.LEFT
         canvas.drawText(formatTime(tMin), padLeft, baseY, timePaint)
         timePaint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(formatTime(tMax), w - padRight, baseY, timePaint)
+        canvas.drawText(formatTime(nowMs), w - padRight, baseY, timePaint)
         if (span >= 20L * 60_000L) {
             timePaint.textAlign = Paint.Align.CENTER
-            canvas.drawText(formatTime((tMin + tMax) / 2L), padLeft + plotW / 2f, baseY, timePaint)
+            canvas.drawText(formatTime((tMin + nowMs) / 2L), padLeft + plotW / 2f, baseY, timePaint)
         }
     }
 }

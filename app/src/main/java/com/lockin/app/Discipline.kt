@@ -178,14 +178,13 @@ object Discipline {
     }
 
     @Synchronized
-    private fun recordTimelinePoint(c: Context, ymd: String, nowMs: Long, score: Int, includeBaseline: Boolean) {
+    private fun recordTimelinePoint(c: Context, ymd: String, nowMs: Long, score: Int) {
         val arr = loadTimelineArray(c, ymd)
         if (arr.length() == 0) {
-            if (includeBaseline && score != 80) {
-                arr.put(JSONObject().put("t", nowMs - 1000L).put("s", 80))
+            if (score != 80) {
+                arr.put(JSONObject().put("t", nowMs).put("s", score))
+                saveTimelineArray(c, ymd, arr)
             }
-            arr.put(JSONObject().put("t", nowMs).put("s", score))
-            saveTimelineArray(c, ymd, arr)
             return
         }
         val last = arr.optJSONObject(arr.length() - 1)
@@ -211,9 +210,7 @@ object Discipline {
         if (ds.hasActivity()) {
             val curScore = ds.score()
             if (out.isEmpty()) {
-                val nowMs = TimeGuard.nowMillis(c)
-                if (curScore != 80) out.add(ScorePoint(nowMs - 1000L, 80))
-                out.add(ScorePoint(nowMs, curScore))
+                if (curScore != 80) out.add(ScorePoint(TimeGuard.nowMillis(c), curScore))
             } else if (out.last().score != curScore) {
                 out.add(ScorePoint(TimeGuard.nowMillis(c), curScore))
             }
@@ -236,8 +233,8 @@ object Discipline {
         if (afterStats.hasActivity()) {
             val afterScore = afterStats.score()
             val nowMs = TimeGuard.nowMillis(c)
-            if (!hadActivity || afterScore != beforeScore) {
-                recordTimelinePoint(c, ymd, nowMs, afterScore, includeBaseline = !hadActivity)
+            if (afterScore != beforeScore) {
+                recordTimelinePoint(c, ymd, nowMs, afterScore)
             }
             if (afterScore != beforeScore) {
                 val delta = afterScore - beforeScore

@@ -11,9 +11,17 @@ object Changelog {
         val notes: List<String>
     )
 
-    const val LATEST_VERSION = "v1.5.6.1"
+    const val LATEST_VERSION = "v1.5.6.2"
 
     val releases = listOf(
+        Release(
+            version = "v1.5.6.2",
+            headline = "Full-Day Midnight-to-Now Minute-Precise Score Curve",
+            notes = listOf(
+                "Anchored the Home Discipline Score graph at 12:00 AM (base score 80) on the left and the live current time on the right so the full day's trajectory stays in proportion as time passes.",
+                "Added minute-wise hold points before each score change so steady periods stay flat and point gains/drops curve smoothly at their exact minute instead of stretching into a straight slope."
+            )
+        ),
         Release(
             version = "v1.5.6.1",
             headline = "Automatic Daily Graph Cleanup",
