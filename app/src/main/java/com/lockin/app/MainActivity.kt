@@ -87,6 +87,7 @@ class MainActivity : Activity() {
     private lateinit var consistencyRow: LinearLayout
     private var lastConsistencySig = ""
     private lateinit var homeStatsText: TextView
+    private lateinit var scoreCurveView: ScoreCurveView
     private lateinit var navDigestBtn: Button
     private lateinit var homeLogPreview: TextView
     private val homeCards = ArrayList<View>()
@@ -628,6 +629,13 @@ class MainActivity : Activity() {
         statsCard.addView(consistencyRow)
         homeStatsText = UiTheme.bodyText(this, "", secondary = true, sizeSp = 13.5f)
         statsCard.addView(homeStatsText)
+        scoreCurveView = ScoreCurveView(this)
+        statsCard.addView(
+            scoreCurveView,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(132)).apply {
+                topMargin = dp(12)
+            }
+        )
         val navCalendar = UiTheme.pillButton(this, "12-Month Discipline Calendar", UiTheme.PillStyle.SECONDARY, compact = true) {
             showPage(Page.CALENDAR)
         }
@@ -3357,9 +3365,10 @@ class MainActivity : Activity() {
         UiTheme.stylePill(this, btnHoliday, if (Prefs.isAnswered(this) && hol) UiTheme.PillStyle.PRIMARY else UiTheme.PillStyle.SECONDARY)
         UiTheme.stylePill(this, btnSchool, if (Prefs.isAnswered(this) && !hol) UiTheme.PillStyle.PRIMARY else UiTheme.PillStyle.SECONDARY)
 
-        // Home Stats + Compact 7-Day Consistency Strip + Recent Event Log Preview
+        // Home Stats + Compact 7-Day Consistency Strip + Daily Score Curve + Recent Event Log Preview
         renderConsistencyStrip()
         homeStatsText.text = Discipline.summary(this)
+        scoreCurveView.setPoints(Discipline.todayScoreTimeline(this))
         val recent = EventLog.list(this).take(5)
         homeLogPreview.text = if (recent.isEmpty()) "No events logged yet." else recent.joinToString("\n")
 

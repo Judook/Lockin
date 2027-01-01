@@ -427,9 +427,20 @@ object Prefs {
         sp(c).edit()
             .putLong("early_session_until", untilMs)
             .putInt("early_session_target_min", nextEndMin)
+            .putString("early_started_win", "${todayYmd(c)}_${nextStartMin}")
             .apply()
         Discipline.recordNormalBreakEndedEarlySeconds(c, "${todayYmd(c)}_${nextStartMin}", savedSec)
         return ((savedSec + 30) / 60).coerceAtLeast(1)
+    }
+
+    fun consumeEarlyStartedWindow(c: Context, startMin: Int): Boolean {
+        val expected = "${todayYmd(c)}_${startMin}"
+        val stored = sp(c).getString("early_started_win", "") ?: ""
+        if (stored == expected) {
+            sp(c).edit().remove("early_started_win").apply()
+            return true
+        }
+        return false
     }
 
     /** True when inside a scheduled timetable window or an early-started session (and not on vacation). */

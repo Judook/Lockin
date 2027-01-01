@@ -11,9 +11,25 @@ object Changelog {
         val notes: List<String>
     )
 
-    const val LATEST_VERSION = "v1.5.5"
+    const val LATEST_VERSION = "v1.5.6.1"
 
     val releases = listOf(
+        Release(
+            version = "v1.5.6.1",
+            headline = "Automatic Daily Graph Cleanup",
+            notes = listOf(
+                "Automatically removes previous days' score-curve graph data once a new day begins so old timeline points never accumulate in storage (your 12-month daily score history is unaffected)."
+            )
+        ),
+        Release(
+            version = "v1.5.6",
+            headline = "Daily Score Curve, Score Change Logs & Quieter Early Starts",
+            notes = listOf(
+                "Suppressed the duplicate \"Study Session Started\" notification (and 5-minute warning) when you already started that session early.",
+                "Added a minimal, theme-matched daily Discipline Score smooth curve right on the Home screen tracking every score change throughout the day.",
+                "Event Log now records every Discipline Score increase and decrease along with its reason."
+            )
+        ),
         Release(
             version = "v1.5.5",
             headline = "On-Demand Bypass Length Picker & Scaled Penalties",

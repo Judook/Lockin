@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.PowerManager
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 
@@ -23,6 +24,8 @@ import java.util.Calendar
  *  - Unapproved app foreground time during focus windows (mild -)
  */
 object Discipline {
+    data class ScorePoint(val timeMs: Long, val score: Int)
+
     data class DayStats(
         val ymd: String,
         val approvedMin: Int,
@@ -73,6 +76,7 @@ object Discipline {
     private var pendingApMs = 0L
     private var pendingUnMs = 0L
     private var lastFlushMs = 0L
+    private var lastPrunedTimelineYmd = ""
 
     private fun d(c: Context) = c.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
     private fun nm(c: Context) = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -119,21 +123,137 @@ object Discipline {
         d(c).edit().putString(KEY_DAILY_JSON, out.toString()).apply()
     }
 
+    private fun statsFromJson(ymd: String, o: JSONObject): DayStats {
+        val bm = o.optInt("bm", 0)
+        val bs = if (o.has("bs")) o.optInt("bs", 0) else bm * 60
+        return DayStats(
+            ymd = ymd,
+            approvedMin = o.optInt("ap", 0),
+            unapprovedMin = o.optInt("un", 0),
+            bypasses = o.optInt("bp", 0),
+            quickBreaks = o.optInt("qb", 0),
+            earlyLocks = o.optInt("el", 0),
+            blocks = o.optInt("bl", 0),
+            sessions = o.optInt("ws", 0),
+            savedBreakMin = bm,
+            penaltyRecovery = o.optInt("br", 0),
+            savedBreakSec = bs,
+            bypassPenaltyPts = if (o.has("bpp")) o.optInt("bpp", 0) else -1,
+            bypassMaxRecovery = if (o.has("brm")) o.optInt("brm", 0) else -1
+        )
+    }
+
     @Synchronized
-    private fun updateToday(c: Context, mutator: (JSONObject) -> Unit) {
+    private fun loadTimelineArray(c: Context, ymd: String): JSONArray {
+        val raw = d(c).getString("score_timeline_$ymd", "") ?: ""
+        if (raw.isBlank()) return JSONArray()
+        return try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+    }
+
+    @Synchronized
+    private fun pruneOldScoreTimelines(c: Context, todayYmd: String) {
+        if (lastPrunedTimelineYmd == todayYmd) return
+        val keepKey = "score_timeline_$todayYmd"
+        val prefs = d(c)
+        val stale = prefs.all.keys.filter { it.startsWith("score_timeline_") && it != keepKey }
+        if (stale.isNotEmpty()) {
+            val ed = prefs.edit()
+            for (k in stale) ed.remove(k)
+            ed.apply()
+        }
+        lastPrunedTimelineYmd = todayYmd
+    }
+
+    @Synchronized
+    private fun saveTimelineArray(c: Context, ymd: String, arr: JSONArray) {
+        pruneOldScoreTimelines(c, ymd)
+        val trimmed = if (arr.length() > 200) {
+            val out = JSONArray()
+            for (i in (arr.length() - 200) until arr.length()) {
+                out.put(arr.get(i))
+            }
+            out
+        } else arr
+        d(c).edit().putString("score_timeline_$ymd", trimmed.toString()).apply()
+    }
+
+    @Synchronized
+    private fun recordTimelinePoint(c: Context, ymd: String, nowMs: Long, score: Int, includeBaseline: Boolean) {
+        val arr = loadTimelineArray(c, ymd)
+        if (arr.length() == 0) {
+            if (includeBaseline && score != 80) {
+                arr.put(JSONObject().put("t", nowMs - 1000L).put("s", 80))
+            }
+            arr.put(JSONObject().put("t", nowMs).put("s", score))
+            saveTimelineArray(c, ymd, arr)
+            return
+        }
+        val last = arr.optJSONObject(arr.length() - 1)
+        val lastScore = last?.optInt("s", -1) ?: -1
+        if (lastScore != score) {
+            arr.put(JSONObject().put("t", nowMs).put("s", score))
+            saveTimelineArray(c, ymd, arr)
+        }
+    }
+
+    fun todayScoreTimeline(c: Context): List<ScorePoint> {
+        val ds = todayStats(c)
+        val ymd = todayYmdStr(c)
+        pruneOldScoreTimelines(c, ymd)
+        val arr = loadTimelineArray(c, ymd)
+        val out = ArrayList<ScorePoint>(arr.length() + 1)
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val t = o.optLong("t", 0L)
+            val s = o.optInt("s", -1)
+            if (t > 0L && s in 0..100) out.add(ScorePoint(t, s))
+        }
+        if (ds.hasActivity()) {
+            val curScore = ds.score()
+            if (out.isEmpty()) {
+                val nowMs = TimeGuard.nowMillis(c)
+                if (curScore != 80) out.add(ScorePoint(nowMs - 1000L, 80))
+                out.add(ScorePoint(nowMs, curScore))
+            } else if (out.last().score != curScore) {
+                out.add(ScorePoint(TimeGuard.nowMillis(c), curScore))
+            }
+        }
+        return out
+    }
+
+    @Synchronized
+    private fun updateToday(c: Context, reason: String = "", mutator: (JSONObject) -> Unit) {
         val ymd = todayYmdStr(c)
         val root = loadRawMap(c)
         val obj = root.optJSONObject(ymd) ?: JSONObject()
+        val beforeStats = statsFromJson(ymd, obj)
+        val hadActivity = beforeStats.hasActivity()
+        val beforeScore = if (hadActivity) beforeStats.score() else 80
         mutator(obj)
         root.put(ymd, obj)
         saveRawMap(c, root)
+        val afterStats = statsFromJson(ymd, obj)
+        if (afterStats.hasActivity()) {
+            val afterScore = afterStats.score()
+            val nowMs = TimeGuard.nowMillis(c)
+            if (!hadActivity || afterScore != beforeScore) {
+                recordTimelinePoint(c, ymd, nowMs, afterScore, includeBaseline = !hadActivity)
+            }
+            if (afterScore != beforeScore) {
+                val delta = afterScore - beforeScore
+                val sign = if (delta > 0) "+" else ""
+                val why = if (reason.isNotEmpty()) " ($reason)" else ""
+                EventLog.add(c, "Discipline score $sign$delta → $afterScore/100$why")
+            }
+        }
         LockInWidgets.updateAll(c)
     }
 
     fun recordBypass(c: Context, is12h: Boolean = false) {
         val penalty = if (is12h) 45 else 18
         val maxRec = if (is12h) 15 else 6
-        updateToday(c) { o ->
+        val label = if (is12h) "12h bypass" else "30m bypass"
+        updateToday(c, label) { o ->
             val prevBp = o.optInt("bp", 0)
             val prevPen = if (o.has("bpp")) o.optInt("bpp", 0) else prevBp * 28
             val prevMax = if (o.has("brm")) o.optInt("brm", 0) else prevBp * 10
@@ -144,7 +264,7 @@ object Discipline {
     }
 
     fun recordQuickBreak(c: Context) {
-        updateToday(c) { o -> o.put("qb", o.optInt("qb", 0) + 1) }
+        updateToday(c, "Quick break") { o -> o.put("qb", o.optInt("qb", 0) + 1) }
     }
 
     @Synchronized
@@ -158,7 +278,7 @@ object Discipline {
     }
 
     fun recordEarlyLock(c: Context) {
-        updateToday(c) { o -> o.put("el", o.optInt("el", 0) + 1) }
+        updateToday(c, "Early lock") { o -> o.put("el", o.optInt("el", 0) + 1) }
     }
 
     private fun addSavedBreakSeconds(o: JSONObject, addSec: Int) {
@@ -173,7 +293,7 @@ object Discipline {
     fun recordExtraBreakEndedEarlySeconds(c: Context, savedSec: Int) {
         val sec = savedSec.coerceIn(0, 1800)
         if (sec <= 0) return
-        updateToday(c) { o ->
+        updateToday(c, "Extra break ended early") { o ->
             o.put("el", o.optInt("el", 0) + 1)
             addSavedBreakSeconds(o, sec)
         }
@@ -193,7 +313,7 @@ object Discipline {
             else -> todayYmdStr(c)
         }
         if (!claimOnceToday(c, "grace_$suffix")) return
-        updateToday(c) { o ->
+        updateToday(c, "Grace timer ended early") { o ->
             o.put("el", o.optInt("el", 0) + 1)
             addSavedBreakSeconds(o, sec)
         }
@@ -203,7 +323,7 @@ object Discipline {
     fun recordNormalBreakEndedEarlySeconds(c: Context, gapKey: String, savedSec: Int) {
         val sec = savedSec.coerceIn(1, 1800)
         if (!claimOnceToday(c, "gap_$gapKey")) return
-        updateToday(c) { o ->
+        updateToday(c, "Break ended early") { o ->
             o.put("el", o.optInt("el", 0) + 1)
             addSavedBreakSeconds(o, sec)
             o.put("ws", o.optInt("ws", 0) + 1)
@@ -217,7 +337,7 @@ object Discipline {
         val clamped = savedSec.coerceIn(0, totalDurationSec)
         val rec = ((clamped.toLong() * maxRec.toLong() + totalDurationSec / 2L) / totalDurationSec.toLong()).toInt().coerceIn(0, maxRec)
         if (rec <= 0) return
-        updateToday(c) { o ->
+        updateToday(c, "Re-locked early") { o ->
             o.put("el", o.optInt("el", 0) + 1)
             o.put("br", o.optInt("br", 0) + rec)
         }
@@ -229,7 +349,7 @@ object Discipline {
         val clamped = savedSec.coerceIn(0, 120)
         val rec = ((clamped * 2 + 60) / 120).coerceIn(0, 2)
         if (rec <= 0) return
-        updateToday(c) { o ->
+        updateToday(c, "Quick break ended early") { o ->
             o.put("el", o.optInt("el", 0) + 1)
             o.put("br", o.optInt("br", 0) + rec)
         }
@@ -244,7 +364,7 @@ object Discipline {
                 val creditKey = "skip_eb_${eb.key()}"
                 if (claimOnceToday(c, creditKey)) {
                     val sec = eb.durationMin.coerceIn(1, 30) * 60
-                    updateToday(c) { o ->
+                    updateToday(c, "Unused ${eb.durationMin}m extra break") { o ->
                         addSavedBreakSeconds(o, sec)
                     }
                     EventLog.add(c, "Skipped ${eb.durationMin}m extra break — discipline credit earned")
@@ -254,7 +374,7 @@ object Discipline {
     }
 
     fun recordBlock(c: Context) {
-        updateToday(c) { o -> o.put("bl", o.optInt("bl", 0) + 1) }
+        updateToday(c, "Distraction blocked") { o -> o.put("bl", o.optInt("bl", 0) + 1) }
     }
 
     fun recordSessionTouch(c: Context) {
@@ -269,7 +389,12 @@ object Discipline {
         if (addAp > 0 || addUn > 0) {
             pendingApMs -= addAp * 60000L
             pendingUnMs -= addUn * 60000L
-            updateToday(c) { o ->
+            val reason = when {
+                addAp > 0 && addUn == 0 -> "Study time"
+                addUn > 0 && addAp == 0 -> "Unapproved app time"
+                else -> "Foreground time"
+            }
+            updateToday(c, reason) { o ->
                 if (addAp > 0) o.put("ap", o.optInt("ap", 0) + addAp)
                 if (addUn > 0) o.put("un", o.optInt("un", 0) + addUn)
             }
@@ -459,8 +584,8 @@ object Discipline {
         if (prev != "" && prev != wid) closeWindow(c, prev)
         if (cur == null) {
             if (prev != "") sp.edit().putString("activeWin", "").apply()
-            // Pre-session 5-minute heads-up warning
-            if (!vac && Prefs.preSessionWarningEnabled(c)) {
+            // Pre-session 5-minute heads-up warning (skip if user already started this session early)
+            if (!vac && !Prefs.isEarlySessionActive(c) && Prefs.preSessionWarningEnabled(c)) {
                 val nx = Schedule.next(c, hol)
                 if (nx != null) {
                     val minsUntil = nx.first - Schedule.minutesNow(c)
@@ -512,11 +637,14 @@ object Discipline {
         nm(c).cancel(23)
         nm(c).cancel(Notifier.BREAK_ID)
         Notifier.cancelPreSessionWarning(c)
-        recordSessionTouch(c)
         val cur = Schedule.current(c, Prefs.isHoliday(c))
-        val untilStr = if (cur != null) "Until ${Schedule.fmt(cur.second)} — stay locked in." else "Stay locked in."
-        EventLog.add(c, "Study session started" + if (cur != null) " (Until ${Schedule.fmt(cur.second)})" else "")
-        postSessionNotification(c, 20, "Study Session Started", untilStr, 600000L)
+        val alreadyStartedEarly = cur != null && Prefs.consumeEarlyStartedWindow(c, cur.first)
+        if (!alreadyStartedEarly) {
+            recordSessionTouch(c)
+            val untilStr = if (cur != null) "Until ${Schedule.fmt(cur.second)} — stay locked in." else "Stay locked in."
+            EventLog.add(c, "Study session started" + if (cur != null) " (Until ${Schedule.fmt(cur.second)})" else "")
+            postSessionNotification(c, 20, "Study Session Started", untilStr, 600000L)
+        }
 
         if (Prefs.graceTimerEnabled(c) && Prefs.graceApps(c).isNotEmpty()) {
             val until = Prefs.startGraceTimer(c)
