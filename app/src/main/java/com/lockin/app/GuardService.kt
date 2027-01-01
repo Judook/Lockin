@@ -56,7 +56,7 @@ class GuardService : Service() {
         }
         val n = Notification.Builder(this, "guard")
             .setSmallIcon(R.drawable.ic_notif_lock)
-            .setColor(Prefs.accentColor(this))
+            .setColor(UiTheme.accent(this))
             .setContentTitle("LockIn backup active")
             .setContentText("Enable Accessibility in LockIn to run silently without this notification.")
             .setOngoing(true)

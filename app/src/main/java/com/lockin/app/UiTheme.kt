@@ -207,6 +207,39 @@ object UiTheme {
         }
     }
 
+    fun markAccentText(c: Context, tv: TextView) {
+        tv.setTag(R.id.tag_accent_text, true)
+        tv.setTextColor(accent(c))
+    }
+
+    /** Recursively synchronizes every primary pill, checkbox, accent text, and score curve to the live accent color. */
+    fun applyAccentTree(c: Context, view: View) {
+        val acc = accent(c)
+        when (view) {
+            is Button -> {
+                if (view.getTag(R.id.tag_pill_style) == PillStyle.PRIMARY) {
+                    stylePill(c, view, PillStyle.PRIMARY)
+                }
+            }
+            is CheckBox -> {
+                styleCheckBox(c, view)
+            }
+            is ScoreCurveView -> {
+                view.invalidate()
+            }
+            is TextView -> {
+                if (view.getTag(R.id.tag_accent_text) == true) {
+                    view.setTextColor(acc)
+                }
+            }
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                applyAccentTree(c, view.getChildAt(i))
+            }
+        }
+    }
+
     fun applyAnimationsTree(c: Context, view: View) {
         if (view is ViewGroup && view.layoutTransition != null || view is LinearLayout) {
             if (view is LinearLayout) {
@@ -324,6 +357,7 @@ object UiTheme {
     }
 
     fun stylePill(c: Context, btn: Button, style: PillStyle) {
+        btn.setTag(R.id.tag_pill_style, style)
         val acc = accent(c)
         val (bgColor, strokeColor, fgColor, rippleColor) = when (style) {
             PillStyle.PRIMARY -> Quad(acc, acc, accentInk(acc), 0x26000000)

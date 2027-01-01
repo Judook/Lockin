@@ -242,7 +242,7 @@ object NotificationBatcher {
 
         val n = Notification.Builder(c, Notifier.CH_SESSION)
             .setSmallIcon(R.drawable.ic_notif_lock)
-            .setColor(Prefs.accentColor(c))
+            .setColor(UiTheme.accent(c))
             .setContentTitle("Break Time — $count held notification${if (count == 1) "" else "s"}")
             .setContentText(summaryLine)
             .setStyle(inbox)

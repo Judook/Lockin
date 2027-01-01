@@ -80,7 +80,7 @@ object LockInWidgets {
         val rv = RemoteViews(c.packageName, R.layout.widget_countdown)
         val daysLeft = Prefs.countdownDaysLeft(c)
         val label = Prefs.countdownLabel(c).ifEmpty { "Exam" }
-        val acc = Prefs.accentColor(c)
+        val acc = UiTheme.accent(c)
 
         if (daysLeft != null) {
             rv.setTextViewText(R.id.widget_cd_days, "${maxOf(0, daysLeft)}")

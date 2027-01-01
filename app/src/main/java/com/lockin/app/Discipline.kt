@@ -39,19 +39,23 @@ object Discipline {
         val penaltyRecovery: Int = 0,
         val savedBreakSec: Int = savedBreakMin * 60,
         val bypassPenaltyPts: Int = -1,
-        val bypassMaxRecovery: Int = -1
+        val bypassMaxRecovery: Int = -1,
+        val instantStudyMin: Int = 0
     ) {
         fun hasActivity(): Boolean =
-            sessions > 0 || approvedMin > 0 || bypasses > 0 || quickBreaks > 0 || earlyLocks > 0 || savedBreakMin > 0 || savedBreakSec > 0 || blocks > 0
+            sessions > 0 || approvedMin > 0 || instantStudyMin > 0 || bypasses > 0 || quickBreaks > 0 || earlyLocks > 0 || savedBreakMin > 0 || savedBreakSec > 0 || blocks > 0
 
         fun score(): Int {
             var s = 80
-            // Focused study time: +1 pt per 4 min of approved study apps (cap +20 -> 80m reaches 100)
-            s += minOf(20, approvedMin / 4)
-            // Fair time-based reward from saved break/grace/early-start time (+1 pt per 4 min, half-up rounded, cap +12/day)
+            // Focused study time: +1 pt per 4 min of approved study apps (cap +26 -> up to 104m)
+            s += minOf(26, approvedMin / 4)
+            // Combined extra-effort pool (cap +15/day):
+            //  - Saved breaks / End Break Early (+1 pt per 4 min, half-up rounded, 30m max per break)
+            //  - Instant Focus with active approved app outside scheduled sessions (+1 pt per 6 min, max +8/day)
             val totalSavedSec = if (savedBreakSec > 0) savedBreakSec else savedBreakMin * 60
-            val breakBonus = if (totalSavedSec > 0) minOf(12, (totalSavedSec + 120) / 240) else minOf(8, earlyLocks * 2)
-            s += breakBonus
+            val breakBonus = if (totalSavedSec > 0) minOf(15, (totalSavedSec + 120) / 240) else minOf(8, earlyLocks * 2)
+            val instantBonus = minOf(8, instantStudyMin / 6)
+            s += minOf(15, breakBonus + instantBonus)
             // Fair recovery for ending a bypass or quick break early (strictly capped below their penalties)
             val effectiveBypassPenalty = if (bypassPenaltyPts >= 0) bypassPenaltyPts else bypasses * 28
             val effectiveBypassMaxRec = if (bypassMaxRecovery >= 0) bypassMaxRecovery else bypasses * 10
@@ -75,6 +79,7 @@ object Discipline {
     private var safeCache: Set<String>? = null
     private var pendingApMs = 0L
     private var pendingUnMs = 0L
+    private var pendingInstantMs = 0L
     private var lastFlushMs = 0L
     private var lastPrunedTimelineYmd = ""
 
@@ -139,7 +144,8 @@ object Discipline {
             penaltyRecovery = o.optInt("br", 0),
             savedBreakSec = bs,
             bypassPenaltyPts = if (o.has("bpp")) o.optInt("bpp", 0) else -1,
-            bypassMaxRecovery = if (o.has("brm")) o.optInt("brm", 0) else -1
+            bypassMaxRecovery = if (o.has("brm")) o.optInt("brm", 0) else -1,
+            instantStudyMin = o.optInt("im", 0)
         )
     }
 
@@ -153,15 +159,61 @@ object Discipline {
     @Synchronized
     private fun pruneOldScoreTimelines(c: Context, todayYmd: String) {
         if (lastPrunedTimelineYmd == todayYmd) return
-        val keepKey = "score_timeline_$todayYmd"
+        val keepTimeline = "score_timeline_$todayYmd"
+        val keepInstant = "instant_intervals_$todayYmd"
         val prefs = d(c)
-        val stale = prefs.all.keys.filter { it.startsWith("score_timeline_") && it != keepKey }
+        val stale = prefs.all.keys.filter {
+            (it.startsWith("score_timeline_") && it != keepTimeline) ||
+                (it.startsWith("instant_intervals_") && it != keepInstant)
+        }
         if (stale.isNotEmpty()) {
             val ed = prefs.edit()
             for (k in stale) ed.remove(k)
             ed.apply()
         }
         lastPrunedTimelineYmd = todayYmd
+    }
+
+    @Synchronized
+    fun recordInstantIntervalStart(c: Context, startMs: Long, endMs: Long) {
+        val ymd = todayYmdStr(c)
+        pruneOldScoreTimelines(c, ymd)
+        val raw = d(c).getString("instant_intervals_$ymd", "") ?: ""
+        val arr = try { if (raw.isBlank()) JSONArray() else JSONArray(raw) } catch (_: Exception) { JSONArray() }
+        arr.put(JSONObject().put("s", startMs).put("e", endMs))
+        d(c).edit().putString("instant_intervals_$ymd", arr.toString()).apply()
+    }
+
+    @Synchronized
+    fun recordInstantIntervalEnd(c: Context, endMs: Long) {
+        val ymd = todayYmdStr(c)
+        val raw = d(c).getString("instant_intervals_$ymd", "") ?: ""
+        if (raw.isBlank()) return
+        val arr = try { JSONArray(raw) } catch (_: Exception) { return }
+        if (arr.length() == 0) return
+        val last = arr.optJSONObject(arr.length() - 1) ?: return
+        val s = last.optLong("s", 0L)
+        if (s > 0L && endMs < last.optLong("e", 0L)) {
+            last.put("e", maxOf(s, endMs))
+            d(c).edit().putString("instant_intervals_$ymd", arr.toString()).apply()
+        }
+    }
+
+    @Synchronized
+    fun todayInstantIntervals(c: Context): List<Pair<Long, Long>> {
+        val ymd = todayYmdStr(c)
+        pruneOldScoreTimelines(c, ymd)
+        val raw = d(c).getString("instant_intervals_$ymd", "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        val arr = try { JSONArray(raw) } catch (_: Exception) { return emptyList() }
+        val out = ArrayList<Pair<Long, Long>>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val s = o.optLong("s", 0L)
+            val e = o.optLong("e", 0L)
+            if (s > 0L && e > s) out.add(s to e)
+        }
+        return out
     }
 
     @Synchronized
@@ -380,13 +432,17 @@ object Discipline {
 
     private fun flushForegroundTime(c: Context, force: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (!force && now - lastFlushMs < 30000L && pendingApMs < 60000L && pendingUnMs < 60000L) return
+        if (!force && now - lastFlushMs < 30000L && pendingApMs < 60000L && pendingUnMs < 60000L && pendingInstantMs < 60000L) return
         val addAp = (pendingApMs / 60000L).toInt()
         val addUn = (pendingUnMs / 60000L).toInt()
-        if (addAp > 0 || addUn > 0) {
+        val addIm = (pendingInstantMs / 60000L).toInt()
+        if (addAp > 0 || addUn > 0 || addIm > 0) {
             pendingApMs -= addAp * 60000L
             pendingUnMs -= addUn * 60000L
+            pendingInstantMs -= addIm * 60000L
             val reason = when {
+                addIm > 0 && addAp == 0 && addUn == 0 -> "Extra instant study"
+                addIm > 0 && addAp > 0 && addUn == 0 -> "Extra study time"
                 addAp > 0 && addUn == 0 -> "Study time"
                 addUn > 0 && addAp == 0 -> "Unapproved app time"
                 else -> "Foreground time"
@@ -394,6 +450,7 @@ object Discipline {
             updateToday(c, reason) { o ->
                 if (addAp > 0) o.put("ap", o.optInt("ap", 0) + addAp)
                 if (addUn > 0) o.put("un", o.optInt("un", 0) + addUn)
+                if (addIm > 0) o.put("im", o.optInt("im", 0) + addIm)
             }
         }
         lastFlushMs = now
@@ -426,6 +483,7 @@ object Discipline {
                 .put("br", maxOf(0, src.optInt("br", 0)))
             if (src.has("bpp")) dst.put("bpp", maxOf(0, src.optInt("bpp", 0)))
             if (src.has("brm")) dst.put("brm", maxOf(0, src.optInt("brm", 0)))
+            if (src.has("im")) dst.put("im", maxOf(0, src.optInt("im", 0)))
             clean.put(k, dst)
         }
         saveRawMap(c, clean)
@@ -452,7 +510,8 @@ object Discipline {
                 penaltyRecovery = o.optInt("br", 0),
                 savedBreakSec = if (o.has("bs")) o.optInt("bs", 0) else o.optInt("bm", 0) * 60,
                 bypassPenaltyPts = if (o.has("bpp")) o.optInt("bpp", 0) else -1,
-                bypassMaxRecovery = if (o.has("brm")) o.optInt("brm", 0) else -1
+                bypassMaxRecovery = if (o.has("brm")) o.optInt("brm", 0) else -1,
+                instantStudyMin = o.optInt("im", 0)
             )
             if (ds.hasActivity()) out[k] = ds
         }
@@ -483,6 +542,7 @@ object Discipline {
         val o = root.optJSONObject(ymd)
         val extraAp = (pendingApMs / 60000L).toInt()
         val extraUn = (pendingUnMs / 60000L).toInt()
+        val extraIm = (pendingInstantMs / 60000L).toInt()
         val bm = o?.optInt("bm", 0) ?: 0
         val bs = if (o != null && o.has("bs")) o.optInt("bs", 0) else bm * 60
         return DayStats(
@@ -498,7 +558,8 @@ object Discipline {
             penaltyRecovery = o?.optInt("br", 0) ?: 0,
             savedBreakSec = bs,
             bypassPenaltyPts = if (o != null && o.has("bpp")) o.optInt("bpp", 0) else -1,
-            bypassMaxRecovery = if (o != null && o.has("brm")) o.optInt("brm", 0) else -1
+            bypassMaxRecovery = if (o != null && o.has("brm")) o.optInt("brm", 0) else -1,
+            instantStudyMin = (o?.optInt("im", 0) ?: 0) + extraIm
         )
     }
 
@@ -596,9 +657,11 @@ object Discipline {
                     }
                 }
             }
-            // Still track approved-app time if Instant Focus or Early-Started Session is active
-            if (Prefs.isInstantSessionActive(c) || Prefs.isEarlySessionActive(c)) {
-                trackForegroundApp(c, dt)
+            // Instant Focus outside scheduled sessions earns extra credit ONLY while actively using an approved study app (screen on)
+            if (Prefs.isInstantSessionActive(c) && !Prefs.isQuickBreakActive(c)) {
+                trackForegroundApp(c, dt, countInstantExtra = true)
+            } else if (Prefs.isEarlySessionActive(c)) {
+                trackForegroundApp(c, dt, countInstantExtra = false)
             } else {
                 flushForegroundTime(c, force = false)
             }
@@ -611,7 +674,7 @@ object Discipline {
         }
     }
 
-    private fun trackForegroundApp(c: Context, dt: Long) {
+    private fun trackForegroundApp(c: Context, dt: Long, countInstantExtra: Boolean = false) {
         if (dt <= 0L) return
         val screenOn = (c.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
         if (!screenOn) return
@@ -622,6 +685,7 @@ object Discipline {
         val isApproved = (pkg in Prefs.approved(c)) || (studyPkg != null && pkg == studyPkg)
         if (isApproved) {
             pendingApMs += dt
+            if (countInstantExtra) pendingInstantMs += dt
         } else {
             pendingUnMs += dt
         }
@@ -679,8 +743,9 @@ object Discipline {
         } else {
             "Discipline score: — (starts with first session)"
         }
+        val instantPart = if (ds.instantStudyMin > 0) "  •  Extra instant: ${ds.instantStudyMin}m" else ""
         return "$scoreLine\n" +
-            "Scheduled: ${sched / 60}h ${sched % 60}m  •  Approved apps: ${ds.approvedMin}m\n" +
+            "Scheduled: ${sched / 60}h ${sched % 60}m  •  Approved apps: ${ds.approvedMin}m$instantPart\n" +
             "Saved breaks: ${ds.savedBreakMin}m  •  Bypasses: ${ds.bypasses}  •  Blocked: ${ds.blocks}"
     }
 
@@ -692,7 +757,7 @@ object Discipline {
         )
         val b = Notification.Builder(c, Notifier.CH_SESSION)
             .setSmallIcon(R.drawable.ic_notif_lock)
-            .setColor(Prefs.accentColor(c))
+            .setColor(UiTheme.accent(c))
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))

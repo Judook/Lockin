@@ -11,9 +11,49 @@ object Changelog {
         val notes: List<String>
     )
 
-    const val LATEST_VERSION = "v1.5.6.2"
+    const val LATEST_VERSION = "v1.5.7"
 
     val releases = listOf(
+        Release(
+            version = "v1.5.7",
+            headline = "App-Wide Hue Shift Synchronization Fix",
+            notes = listOf(
+                "Replaced the manual button list with automatic tree-wide accent syncing (UiTheme.applyAccentTree) so every primary button, toggle pill, checkbox, accent label, and score curve across all pages stays 100% uniform during Hue Shift.",
+                "Synced Hue Shift immediately on app resume (no stale colors when reopening LockIn) and updated home widgets and notifications to use the live shifted accent color."
+            )
+        ),
+        Release(
+            version = "v1.5.6.6",
+            headline = "Anti-Exploit Instant Focus Boost & Shared Extra-Effort Cap",
+            notes = listOf(
+                "Instant Focus outside scheduled sessions now grants extra-study credit (+1 pt per 6 min, max +8 pts/day) only while actively using an approved study app with the screen on (zero AFK farming).",
+                "Combined saved breaks (End Break Early at +1 pt per 4 min, 30m max/gap) and Instant Focus extra study into a single shared +15 pts/day extra-effort cap so both stay balanced without stacking."
+            )
+        ),
+        Release(
+            version = "v1.5.6.5",
+            headline = "Extra Points for Instant Focus Study Outside Scheduled Sessions",
+            notes = listOf(
+                "Counted active Instant Focus time spent outside scheduled study sessions toward your Discipline Score (+1 pt per 5 min, capped at +15 pts/day) and displayed it in Today's Stats.",
+                "Included extra Instant Focus sessions on the Home study-session-only score curve (and pruned old daily interval data automatically)."
+            )
+        ),
+        Release(
+            version = "v1.5.6.4",
+            headline = "Slightly Relaxed Study & Break-Skip Score Caps",
+            notes = listOf(
+                "Raised the daily approved study-app bonus cap slightly from +20 to +26 pts (same +1 pt per 4 min rate).",
+                "Raised the daily saved-break points cap slightly from +12 to +15 pts while keeping the 30-minute maximum per break unchanged."
+            )
+        ),
+        Release(
+            version = "v1.5.6.3",
+            headline = "Cleaner Study-Session-Only Score Graph",
+            notes = listOf(
+                "Updated the Home Discipline Score curve to plot only active study-session time: starts with today's first study session, pauses during breaks, and resumes seamlessly on the next session.",
+                "Removed overlapping intermediate dots and merged sub-2.5dp segments so the curve renders as a clean, uniform, smooth line with a single live end dot."
+            )
+        ),
         Release(
             version = "v1.5.6.2",
             headline = "Full-Day Midnight-to-Now Minute-Precise Score Curve",

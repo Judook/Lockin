@@ -93,13 +93,17 @@ object Prefs {
     }
 
     fun startInstantSession(c: Context, minutes: Int) {
-        val until = TimeGuard.nowMillis(c) + minutes.toLong() * 60000L
+        val now = TimeGuard.nowMillis(c)
+        val until = now + minutes.toLong() * 60000L
         sp(c).edit().putLong("instant_until", until).apply()
+        Discipline.recordInstantIntervalStart(c, now, until)
         Discipline.recordSessionTouch(c)
     }
 
     fun cancelInstantSession(c: Context) {
+        val now = TimeGuard.nowMillis(c)
         sp(c).edit().putLong("instant_until", 0L).apply()
+        Discipline.recordInstantIntervalEnd(c, now)
     }
 
     // --- Extra Breaks (one-time per day within each Extra Break's configured time window) ---

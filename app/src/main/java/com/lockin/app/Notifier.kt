@@ -94,7 +94,7 @@ object Notifier {
         val holidayAction = Notification.Action.Builder(null, "Holiday", answer(c, true)).build()
         val n = Notification.Builder(c, CH_ASK)
             .setSmallIcon(R.drawable.ic_notif_lock)
-            .setColor(Prefs.accentColor(c))
+            .setColor(UiTheme.accent(c))
             .setContentTitle("Good morning — School day or Holiday?")
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
@@ -114,7 +114,7 @@ object Notifier {
         val body = "Next study window begins at ${Schedule.fmt(startMin)}. Wrap up what you're doing."
         val n = Notification.Builder(c, CH_SESSION)
             .setSmallIcon(R.drawable.ic_notif_lock)
-            .setColor(Prefs.accentColor(c))
+            .setColor(UiTheme.accent(c))
             .setContentTitle("Study Session in $minWord")
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
@@ -142,7 +142,7 @@ object Notifier {
         val body = "Finish your game or task. Exception apps will be locked out automatically when the timer ends."
         val n = Notification.Builder(c, CH_SESSION)
             .setSmallIcon(R.drawable.ic_notif_lock)
-            .setColor(Prefs.accentColor(c))
+            .setColor(UiTheme.accent(c))
             .setContentTitle("Exception Apps — 10-Min Grace Timer")
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
@@ -174,7 +174,7 @@ object Notifier {
         }
         val n = Notification.Builder(c, CH_SESSION)
             .setSmallIcon(R.drawable.ic_notif_lock)
-            .setColor(Prefs.accentColor(c))
+            .setColor(UiTheme.accent(c))
             .setContentTitle("Break Time")
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
@@ -189,7 +189,7 @@ object Notifier {
         channels(c)
         val n = Notification.Builder(c, CH_NUDGE)
             .setSmallIcon(R.drawable.ic_notif_lock)
-            .setColor(Prefs.accentColor(c))
+            .setColor(UiTheme.accent(c))
             .setContentTitle("LockIn")
             .setContentText("Go study, you distracted!")
             .setContentIntent(openAppIntent(c, 15))
@@ -214,7 +214,7 @@ object Notifier {
         val body = "${info.releaseName} is ready to download and install in-place."
         val n = Notification.Builder(c, CH_UPDATES)
             .setSmallIcon(R.drawable.ic_notif_lock)
-            .setColor(Prefs.accentColor(c))
+            .setColor(UiTheme.accent(c))
             .setContentTitle("Update Available — ${info.tagName}")
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))

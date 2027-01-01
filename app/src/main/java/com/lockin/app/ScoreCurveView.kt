@@ -15,10 +15,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Minimal, theme-matched daily Discipline Score curve view for the Home screen.
- * Anchored from 12:00 AM (base score 80) on the left to the current live time on the right,
- * using minute-wise hold points + monotone cubic Hermite interpolation so flat spans stay flat
- * and score changes curve smoothly at their exact timestamps without overshooting 0..100.
+ * Minimal, smooth, uniform daily Discipline Score curve for the Home screen.
+ * Plots only active study-session time: starts when today's first study session starts,
+ * pauses during breaks, and resumes on each subsequent session.
  */
 class ScoreCurveView(context: Context) : View(context) {
     private var points: List<Discipline.ScorePoint> = emptyList()
@@ -40,7 +39,11 @@ class ScoreCurveView(context: Context) : View(context) {
     }
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = Color.argb(95, 42, 42, 46)
+        color = Color.argb(80, 42, 42, 46)
+    }
+    private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.argb(55, 160, 160, 168)
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = UiTheme.TEXT_SECONDARY
@@ -48,6 +51,10 @@ class ScoreCurveView(context: Context) : View(context) {
     }
     private val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = UiTheme.TEXT_SECONDARY
+    }
+    private val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = UiTheme.TEXT_SECONDARY
+        textAlign = Paint.Align.CENTER
     }
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -85,6 +92,17 @@ class ScoreCurveView(context: Context) : View(context) {
     private fun formatTime(ms: Long): String =
         SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(ms))
 
+    private fun formatDuration(ms: Long): String {
+        val totalMin = (ms / 60_000L).toInt().coerceAtLeast(0)
+        val h = totalMin / 60
+        val m = totalMin % 60
+        return when {
+            h > 0 && m > 0 -> "${h}h ${m}m"
+            h > 0 -> "${h}h"
+            else -> "${m}m"
+        }
+    }
+
     private fun midnightMillis(): Long {
         val cal = TimeGuard.calendarNow(context)
         cal.set(Calendar.HOUR_OF_DAY, 0)
@@ -92,6 +110,50 @@ class ScoreCurveView(context: Context) : View(context) {
         cal.set(Calendar.SECOND, 0)
         cal.set(Calendar.MILLISECOND, 0)
         return cal.timeInMillis
+    }
+
+    /** Returns today's elapsed study-session intervals (scheduled + extra Instant Focus) up to nowMs, merged cleanly. */
+    private fun elapsedStudyIntervals(midnightMs: Long, nowMs: Long): List<Pair<Long, Long>> {
+        val hol = Prefs.isHoliday(context)
+        val wins = Schedule.windows(context, hol)
+        val raw = ArrayList<Pair<Long, Long>>(wins.size + 4)
+        for ((sMin, eMin) in wins) {
+            val sMs = midnightMs + sMin * 60_000L
+            val eMs = midnightMs + eMin * 60_000L
+            if (sMs >= nowMs) break
+            val clampedEnd = minOf(eMs, nowMs)
+            if (clampedEnd > sMs) raw.add(sMs to clampedEnd)
+        }
+        for ((iStart, iEnd) in Discipline.todayInstantIntervals(context)) {
+            val s = maxOf(midnightMs, iStart)
+            val e = minOf(nowMs, iEnd)
+            if (e > s) raw.add(s to e)
+        }
+        if (raw.isEmpty()) return emptyList()
+        raw.sortBy { it.first }
+        val merged = ArrayList<Pair<Long, Long>>(raw.size)
+        for (seg in raw) {
+            if (merged.isEmpty() || seg.first > merged.last().second) {
+                merged.add(seg)
+            } else {
+                val prev = merged.last()
+                merged[merged.lastIndex] = prev.first to maxOf(prev.second, seg.second)
+            }
+        }
+        return merged
+    }
+
+    /** Maps a real wall-clock timestamp onto cumulative elapsed study milliseconds (skipping break gaps). */
+    private fun toStudyElapsedMs(ts: Long, intervals: List<Pair<Long, Long>>): Long {
+        var acc = 0L
+        for ((s, e) in intervals) {
+            when {
+                ts <= s -> return acc
+                ts < e -> return acc + (ts - s)
+                else -> acc += (e - s)
+            }
+        }
+        return acc
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -105,21 +167,36 @@ class ScoreCurveView(context: Context) : View(context) {
 
         borderPaint.strokeWidth = dpF(1f)
         gridPaint.strokeWidth = dpF(0.8f)
-        linePaint.strokeWidth = dpF(2.2f)
+        dividerPaint.strokeWidth = dpF(0.8f)
+        linePaint.strokeWidth = dpF(2.0f)
         linePaint.color = accent
         dotPaint.color = accent
-        dotRingPaint.strokeWidth = dpF(1.8f)
+        dotRingPaint.strokeWidth = dpF(1.6f)
 
         labelPaint.typeface = tf
         labelPaint.textSize = spF(9.5f)
         timePaint.typeface = tf
         timePaint.textSize = spF(9.5f)
+        emptyPaint.typeface = tf
+        emptyPaint.textSize = spF(12f)
 
         val inset = dpF(0.5f)
         val radius = dpF(14f)
         bgRect.set(inset, inset, w - inset, h - inset)
         canvas.drawRoundRect(bgRect, radius, radius, bgPaint)
         canvas.drawRoundRect(bgRect, radius, radius, borderPaint)
+
+        val midnightMs = midnightMillis()
+        val nowMs = TimeGuard.nowMillis(context)
+        val intervals = elapsedStudyIntervals(midnightMs, nowMs)
+        val totalStudyMs = intervals.sumOf { it.second - it.first }
+
+        if (intervals.isEmpty() || totalStudyMs <= 0L) {
+            val fm = emptyPaint.fontMetrics
+            val cy = h / 2f - (fm.ascent + fm.descent) / 2f
+            canvas.drawText("Graph starts with today's first study session", w / 2f, cy, emptyPaint)
+            return
+        }
 
         val padLeft = dpF(32f)
         val padRight = dpF(14f)
@@ -142,63 +219,74 @@ class ScoreCurveView(context: Context) : View(context) {
             canvas.drawText(v.toString(), dpF(10f), y + labelOffY, labelPaint)
         }
 
-        val tMin = midnightMillis()
-        val nowMs = maxOf(TimeGuard.nowMillis(context), tMin + 60_000L)
-        val span = (nowMs - tMin).coerceAtLeast(60_000L)
+        // Very faint vertical hairlines where one study session ended and the next resumed
+        if (intervals.size > 1) {
+            var acc = 0L
+            for (i in 0 until intervals.size - 1) {
+                acc += intervals[i].second - intervals[i].first
+                val sx = padLeft + (acc.toFloat() / totalStudyMs.toFloat()).coerceIn(0f, 1f) * plotW
+                canvas.drawLine(sx, padTop, sx, padTop + plotH, dividerPaint)
+            }
+        }
 
-        // Filter & sort today's real score-change points within [tMin, nowMs]
-        val realChanges = points
-            .map { Discipline.ScorePoint(it.timeMs.coerceIn(tMin, nowMs), it.score.coerceIn(0, 100)) }
-            .sortedBy { it.timeMs }
+        // Map recorded score changes onto compacted study-time [0..totalStudyMs]
+        val sortedPts = points.sortedBy { it.timeMs }
+        val rawNodes = ArrayList<Pair<Long, Int>>(sortedPts.size * 2 + 2)
+        rawNodes.add(0L to 80)
 
-        // Build minute-wise series:
-        // Start at 12:00 AM with base score 80, hold previous score up to 1 min before each change,
-        // and extend flat from the last change to the live current time on the right edge.
-        val series = ArrayList<Discipline.ScorePoint>(realChanges.size * 2 + 2)
-        val eventPoints = ArrayList<Discipline.ScorePoint>(realChanges.size)
-        series.add(Discipline.ScorePoint(tMin, 80))
-
-        for (pt in realChanges) {
-            val prev = series.last()
-            if (pt.timeMs <= prev.timeMs) {
-                if (pt.score != prev.score) {
-                    series[series.lastIndex] = Discipline.ScorePoint(prev.timeMs, pt.score)
-                }
+        val holdWindowMs = maxOf(60_000L, totalStudyMs / 45L)
+        for (pt in sortedPts) {
+            val uMs = toStudyElapsedMs(pt.timeMs, intervals).coerceIn(0L, totalStudyMs)
+            val sc = pt.score.coerceIn(0, 100)
+            val prev = rawNodes.last()
+            if (uMs <= prev.first) {
+                rawNodes[rawNodes.lastIndex] = prev.first to sc
                 continue
             }
-            // Hold the previous score flat until 1 minute before the new change for minute-wise precision
-            val holdTime = pt.timeMs - 60_000L
-            if (pt.score != prev.score && holdTime > prev.timeMs) {
-                series.add(Discipline.ScorePoint(holdTime, prev.score))
+            // Hold previous score flat up to a small smooth-transition lead before the change
+            val holdMs = uMs - holdWindowMs
+            if (sc != prev.second && holdMs > prev.first) {
+                rawNodes.add(holdMs to prev.second)
             }
-            series.add(pt)
-            if (pt.score != prev.score) {
-                eventPoints.add(pt)
+            rawNodes.add(uMs to sc)
+        }
+        val tail = rawNodes.last()
+        if (totalStudyMs > tail.first) {
+            rawNodes.add(totalStudyMs to tail.second)
+        }
+
+        // Convert to screen coordinates and merge points closer than 2.5dp so stroke stays uniform and clean
+        val minGapPx = dpF(2.5f)
+        val xsList = ArrayList<Float>(rawNodes.size)
+        val ysList = ArrayList<Float>(rawNodes.size)
+        for ((uMs, sc) in rawNodes) {
+            val x = padLeft + (uMs.toFloat() / totalStudyMs.toFloat()).coerceIn(0f, 1f) * plotW
+            val y = yFor(sc)
+            if (xsList.isNotEmpty() && (x - xsList.last()) < minGapPx) {
+                if (uMs == totalStudyMs) {
+                    xsList[xsList.lastIndex] = x
+                }
+                ysList[ysList.lastIndex] = y
+            } else {
+                xsList.add(x)
+                ysList.add(y)
             }
         }
-
-        // Extend to the current live time on the right edge
-        val tail = series.last()
-        if (nowMs > tail.timeMs) {
-            series.add(Discipline.ScorePoint(nowMs, tail.score))
+        if (xsList.size == 1) {
+            xsList.add(padLeft + plotW)
+            ysList.add(ysList[0])
         }
 
-        val n = series.size
-        val xs = FloatArray(n)
-        val ys = FloatArray(n)
-        for (i in 0 until n) {
-            val frac = ((series[i].timeMs - tMin).toFloat() / span.toFloat()).coerceIn(0f, 1f)
-            xs[i] = padLeft + frac * plotW
-            ys[i] = yFor(series[i].score)
-        }
+        val n = xsList.size
+        val xs = FloatArray(n) { xsList[it] }
+        val ys = FloatArray(n) { ysList[it] }
 
-        // Compute monotone cubic Hermite tangents (Fritsch-Carlson) for smooth, overshoot-free curve
+        // Monotone cubic Hermite tangents (Fritsch-Carlson): smooth curves, zero overshoot, uniform stroke
         val m = FloatArray(n)
         val sec = FloatArray(n - 1)
-        val dx = FloatArray(n - 1)
         for (i in 0 until n - 1) {
-            dx[i] = (xs[i + 1] - xs[i]).coerceAtLeast(0.001f)
-            sec[i] = (ys[i + 1] - ys[i]) / dx[i]
+            val dx = (xs[i + 1] - xs[i]).coerceAtLeast(0.5f)
+            sec[i] = (ys[i + 1] - ys[i]) / dx
         }
         m[0] = sec[0]
         m[n - 1] = sec[n - 2]
@@ -238,36 +326,25 @@ class ScoreCurveView(context: Context) : View(context) {
         fillPath.lineTo(xs[n - 1], padTop + plotH)
         fillPath.lineTo(xs[0], padTop + plotH)
         fillPath.close()
-        val topFill = Color.argb(52, Color.red(accent), Color.green(accent), Color.blue(accent))
+        val topFill = Color.argb(46, Color.red(accent), Color.green(accent), Color.blue(accent))
         val botFill = Color.argb(0, Color.red(accent), Color.green(accent), Color.blue(accent))
         fillPaint.shader = LinearGradient(0f, padTop, 0f, padTop + plotH, topFill, botFill, Shader.TileMode.CLAMP)
         canvas.drawPath(fillPath, fillPaint)
 
-        // Draw smooth curve
+        // Draw clean, uniform-width smooth curve (no blobby intermediate dots)
         canvas.drawPath(curvePath, linePaint)
 
-        // Subtle dots only on actual score-change events (avoid clutter if many points)
-        if (eventPoints.size <= 24) {
-            val smallR = dpF(2.2f)
-            for (ep in eventPoints) {
-                val ex = padLeft + ((ep.timeMs - tMin).toFloat() / span.toFloat()).coerceIn(0f, 1f) * plotW
-                val ey = yFor(ep.score)
-                canvas.drawCircle(ex, ey, smallR, dotPaint)
-            }
-        }
-        // Highlight current live score dot on the right edge
-        canvas.drawCircle(xs[n - 1], ys[n - 1], dpF(4f), dotPaint)
-        canvas.drawCircle(xs[n - 1], ys[n - 1], dpF(4f), dotRingPaint)
+        // Single crisp indicator dot at the current right end
+        canvas.drawCircle(xs[n - 1], ys[n - 1], dpF(3.5f), dotPaint)
+        canvas.drawCircle(xs[n - 1], ys[n - 1], dpF(3.5f), dotRingPaint)
 
-        // Bottom time labels: always 12:00 AM on the left, live current time on the right
+        // Bottom axis labels: first session start (left), elapsed study time (center), latest session time (right)
         val baseY = h - dpF(7f)
         timePaint.textAlign = Paint.Align.LEFT
-        canvas.drawText(formatTime(tMin), padLeft, baseY, timePaint)
+        canvas.drawText(formatTime(intervals.first().first), padLeft, baseY, timePaint)
+        timePaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("${formatDuration(totalStudyMs)} studied", padLeft + plotW / 2f, baseY, timePaint)
         timePaint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(formatTime(nowMs), w - padRight, baseY, timePaint)
-        if (span >= 20L * 60_000L) {
-            timePaint.textAlign = Paint.Align.CENTER
-            canvas.drawText(formatTime((tMin + nowMs) / 2L), padLeft + plotW / 2f, baseY, timePaint)
-        }
+        canvas.drawText(formatTime(intervals.last().second), w - padRight, baseY, timePaint)
     }
 }

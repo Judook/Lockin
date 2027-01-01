@@ -1479,7 +1479,7 @@ class MainActivity : Activity() {
             }
 
             val head = UiTheme.bodyText(this, "${item.appName}  •  ${tf.format(Date(item.timeMs))}", secondary = true, sizeSp = 12.5f).apply {
-                setTextColor(UiTheme.accent(this@MainActivity))
+                UiTheme.markAccentText(this@MainActivity, this)
             }
             val content = when {
                 item.title.isNotEmpty() && item.text.isNotEmpty() -> "${item.title}\n${item.text}"
@@ -2159,16 +2159,7 @@ class MainActivity : Activity() {
     }
 
     private fun applyAccentColorsSilently() {
-        UiTheme.stylePill(this, themeSettingBtn, UiTheme.PillStyle.PRIMARY)
-        UiTheme.stylePill(this, relockBtn, UiTheme.PillStyle.PRIMARY)
-        UiTheme.stylePill(this, endExtraBreakBtn, UiTheme.PillStyle.PRIMARY)
-        UiTheme.stylePill(this, endQuickBreakBtn, UiTheme.PillStyle.PRIMARY)
-        UiTheme.stylePill(this, startInstantBtn, UiTheme.PillStyle.PRIMARY)
-        UiTheme.stylePill(this, exportBackupBtn, UiTheme.PillStyle.PRIMARY)
-        UiTheme.stylePill(this, btnSetVacation, UiTheme.PillStyle.PRIMARY)
-        UiTheme.stylePill(this, addSlotBtn, UiTheme.PillStyle.PRIMARY)
-        UiTheme.stylePill(this, addExtraBreakBtn, UiTheme.PillStyle.PRIMARY)
-        UiTheme.stylePill(this, addWebsiteBtn, UiTheme.PillStyle.PRIMARY)
+        UiTheme.applyAccentTree(this, window.decorView)
         updateTimetableTabs()
         updateAppFilterButtons()
         updateAllowFilterButtons()
@@ -2176,8 +2167,7 @@ class MainActivity : Activity() {
         updateRedirectButtons()
         lastConsistencySig = ""
         lastCalendarSig = ""
-        for (cb in boxes) UiTheme.styleCheckBox(this, cb)
-        for (cb in allowBoxes) UiTheme.styleCheckBox(this, cb)
+        if (currentPage == Page.CALENDAR) renderCalendarPage()
     }
 
     private fun reapplyTheme() {
@@ -2796,7 +2786,7 @@ class MainActivity : Activity() {
         }
         val eyebrow = UiTheme.bodyText(this, "LOCKIN  •  PERMISSIONS REQUIRED", secondary = true, sizeSp = 11.5f).apply {
             letterSpacing = 0.10f
-            setTextColor(UiTheme.accent(this@MainActivity))
+            UiTheme.markAccentText(this@MainActivity, this)
         }
         val title = TextView(this).apply {
             text = "Fix Missing Permissions"
@@ -3472,6 +3462,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (Prefs.hueShiftEnabled(this)) {
+            applyAccentColorsSilently()
+        }
         TimeGuard.syncAsync(this)
         GuardService.start(this)
         LockInTileService.requestUpdate(this)
