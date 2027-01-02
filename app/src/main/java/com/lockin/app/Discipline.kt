@@ -65,7 +65,7 @@ object Discipline {
             s -= effectiveBypassPenalty
             s -= quickBreaks * 4
             s -= minOf(18, (blocks * 3) / 2)
-            s -= minOf(15, unapprovedMin / 3)
+            s -= minOf(30, unapprovedMin / 3)
             return s.coerceIn(0, 100)
         }
     }

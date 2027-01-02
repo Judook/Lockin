@@ -11,9 +11,16 @@ object Changelog {
         val notes: List<String>
     )
 
-    const val LATEST_VERSION = "v1.5.7"
+    const val LATEST_VERSION = "v1.5.7.1"
 
     val releases = listOf(
+        Release(
+            version = "v1.5.7.1",
+            headline = "Stricter Unapproved App Penalty Cap",
+            notes = listOf(
+                "Doubled the daily Discipline Score deduction cap for unapproved app time during active focus sessions from -15 to -30 pts/day (same -1 pt per 3 min rate, up to 90 minutes)."
+            )
+        ),
         Release(
             version = "v1.5.7",
             headline = "App-Wide Hue Shift Synchronization Fix",
