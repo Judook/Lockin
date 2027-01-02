@@ -11,9 +11,17 @@ object Changelog {
         val notes: List<String>
     )
 
-    const val LATEST_VERSION = "v1.5.7.1"
+    const val LATEST_VERSION = "v1.5.7.2"
 
     val releases = listOf(
+        Release(
+            version = "v1.5.7.2",
+            headline = "Uncapped Asymmetric Study & Distraction Scoring",
+            notes = listOf(
+                "Removed the daily caps on both approved study-app gains and unapproved-app deductions (final Discipline Score still stays within 0–100).",
+                "Rebalanced rates so focused study builds steadily at +1 pt per 5 minutes while unapproved distracting apps deduct noticeably faster at -1 pt per 2 minutes."
+            )
+        ),
         Release(
             version = "v1.5.7.1",
             headline = "Stricter Unapproved App Penalty Cap",

@@ -47,8 +47,8 @@ object Discipline {
 
         fun score(): Int {
             var s = 80
-            // Focused study time: +1 pt per 4 min of approved study apps (cap +26 -> up to 104m)
-            s += minOf(26, approvedMin / 4)
+            // Focused study time: +1 pt per 5 min of approved study apps (uncapped; final score clamps 0..100)
+            s += approvedMin / 5
             // Combined extra-effort pool (cap +15/day):
             //  - Saved breaks / End Break Early (+1 pt per 4 min, half-up rounded, 30m max per break)
             //  - Instant Focus with active approved app outside scheduled sessions (+1 pt per 6 min, max +8/day)
@@ -65,7 +65,8 @@ object Discipline {
             s -= effectiveBypassPenalty
             s -= quickBreaks * 4
             s -= minOf(18, (blocks * 3) / 2)
-            s -= minOf(30, unapprovedMin / 3)
+            // Unapproved / distracting apps: -1 pt per 2 min (uncapped; 2.5x faster than study gain)
+            s -= unapprovedMin / 2
             return s.coerceIn(0, 100)
         }
     }
