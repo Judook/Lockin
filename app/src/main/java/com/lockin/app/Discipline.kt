@@ -40,10 +40,11 @@ object Discipline {
         val savedBreakSec: Int = savedBreakMin * 60,
         val bypassPenaltyPts: Int = -1,
         val bypassMaxRecovery: Int = -1,
-        val instantStudyMin: Int = 0
+        val instantStudyMin: Int = 0,
+        val wrongMcqCount: Int = 0
     ) {
         fun hasActivity(): Boolean =
-            sessions > 0 || approvedMin > 0 || instantStudyMin > 0 || bypasses > 0 || quickBreaks > 0 || earlyLocks > 0 || savedBreakMin > 0 || savedBreakSec > 0 || blocks > 0
+            sessions > 0 || approvedMin > 0 || instantStudyMin > 0 || bypasses > 0 || quickBreaks > 0 || earlyLocks > 0 || savedBreakMin > 0 || savedBreakSec > 0 || blocks > 0 || wrongMcqCount > 0
 
         private fun approvedStudyPoints(min: Int): Int {
             if (min <= 0) return 0
@@ -73,26 +74,26 @@ object Discipline {
             if (min <= 0) return 0
             var rem = min
             var hundredths = 0
-            val t1 = minOf(rem, 20)   // 0..20m:   0.50 pts/min (2.00 min/pt)
+            val t1 = minOf(rem, 10)   // 0..10m:  0.50 pts/min (2.00 min/pt)
             hundredths += t1 * 50
             rem -= t1
             if (rem > 0) {
-                val t2 = minOf(rem, 30) // 20..50m:  0.55 pts/min (~1.82 min/pt)
-                hundredths += t2 * 55
+                val t2 = minOf(rem, 15) // 10..25m: 0.60 pts/min (~1.67 min/pt)
+                hundredths += t2 * 60
                 rem -= t2
             }
             if (rem > 0) {
-                val t3 = minOf(rem, 30) // 50..80m:  0.60 pts/min (~1.67 min/pt)
-                hundredths += t3 * 60
+                val t3 = minOf(rem, 10) // 25..35m: 0.70 pts/min (~1.43 min/pt)
+                hundredths += t3 * 70
                 rem -= t3
             }
             if (rem > 0) {
-                val t4 = minOf(rem, 40) // 80..120m: 0.65 pts/min (~1.54 min/pt)
-                hundredths += t4 * 65
+                val t4 = minOf(rem, 15) // 35..50m: 0.80 pts/min (1.25 min/pt)
+                hundredths += t4 * 80
                 rem -= t4
             }
             if (rem > 0) {
-                hundredths += rem * 70  // 120m+:    0.70 pts/min (~1.43 min/pt, uncapped)
+                hundredths += rem * 90  // 50m+:    0.90 pts/min (~1.11 min/pt, uncapped)
             }
             return hundredths / 100
         }
@@ -117,6 +118,7 @@ object Discipline {
             s -= effectiveBypassPenalty
             s -= quickBreaks * 4
             s -= minOf(18, (blocks * 3) / 2)
+            s -= wrongMcqCount * 7
             // Unapproved / distracting apps: starts at -1 pt per 2 min and speeds up very slowly over the day (uncapped)
             s -= unapprovedPenaltyPoints(unapprovedMin)
             return s.coerceIn(0, 100)
@@ -198,7 +200,8 @@ object Discipline {
             savedBreakSec = bs,
             bypassPenaltyPts = if (o.has("bpp")) o.optInt("bpp", 0) else -1,
             bypassMaxRecovery = if (o.has("brm")) o.optInt("brm", 0) else -1,
-            instantStudyMin = o.optInt("im", 0)
+            instantStudyMin = o.optInt("im", 0),
+            wrongMcqCount = o.optInt("wm", 0)
         )
     }
 
@@ -479,6 +482,11 @@ object Discipline {
         updateToday(c, "Distraction blocked") { o -> o.put("bl", o.optInt("bl", 0) + 1) }
     }
 
+    fun recordWrongMcq(c: Context, source: String) {
+        updateToday(c, "Wrong $source answer") { o -> o.put("wm", o.optInt("wm", 0) + 1) }
+        LockInWidgets.updateAll(c)
+    }
+
     fun recordSessionTouch(c: Context) {
         updateToday(c) { o -> o.put("ws", o.optInt("ws", 0) + 1) }
     }
@@ -537,6 +545,7 @@ object Discipline {
             if (src.has("bpp")) dst.put("bpp", maxOf(0, src.optInt("bpp", 0)))
             if (src.has("brm")) dst.put("brm", maxOf(0, src.optInt("brm", 0)))
             if (src.has("im")) dst.put("im", maxOf(0, src.optInt("im", 0)))
+            if (src.has("wm")) dst.put("wm", maxOf(0, src.optInt("wm", 0)))
             clean.put(k, dst)
         }
         saveRawMap(c, clean)
@@ -564,7 +573,8 @@ object Discipline {
                 savedBreakSec = if (o.has("bs")) o.optInt("bs", 0) else o.optInt("bm", 0) * 60,
                 bypassPenaltyPts = if (o.has("bpp")) o.optInt("bpp", 0) else -1,
                 bypassMaxRecovery = if (o.has("brm")) o.optInt("brm", 0) else -1,
-                instantStudyMin = o.optInt("im", 0)
+                instantStudyMin = o.optInt("im", 0),
+                wrongMcqCount = o.optInt("wm", 0)
             )
             if (ds.hasActivity()) out[k] = ds
         }
@@ -612,7 +622,8 @@ object Discipline {
             savedBreakSec = bs,
             bypassPenaltyPts = if (o != null && o.has("bpp")) o.optInt("bpp", 0) else -1,
             bypassMaxRecovery = if (o != null && o.has("brm")) o.optInt("brm", 0) else -1,
-            instantStudyMin = (o?.optInt("im", 0) ?: 0) + extraIm
+            instantStudyMin = (o?.optInt("im", 0) ?: 0) + extraIm,
+            wrongMcqCount = o?.optInt("wm", 0) ?: 0
         )
     }
 

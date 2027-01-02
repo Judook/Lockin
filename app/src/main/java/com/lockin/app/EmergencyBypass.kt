@@ -149,9 +149,10 @@ object EmergencyBypass {
                 val btn = UiTheme.pillButton(activity, text, UiTheme.PillStyle.SECONDARY, compact = false) {
                     if (!isEssential) {
                         dialog.dismiss()
+                        Discipline.recordWrongMcq(activity, "bypass")
                         Toast.makeText(
                             activity,
-                            "Bypass cancelled — no weekly pass used. Stay focused.",
+                            "Wrong answer (-7 discipline pts) — bypass cancelled. Stay focused.",
                             Toast.LENGTH_LONG
                         ).show()
                     } else if (idx + 1 < questions.size) {

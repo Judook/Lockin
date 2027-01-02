@@ -11,8 +11,8 @@ android {
         applicationId = "com.lockin.app"
         minSdk = 26
         targetSdk = 33
-        versionCode = (project.findProperty("versionCodeOverride") as String?)?.toIntOrNull() ?: 43
-        versionName = "1.6.1-lockin"
+        versionCode = (project.findProperty("versionCodeOverride") as String?)?.toIntOrNull() ?: 46
+        versionName = "1.6.2-lockin"
     }
 
     signingConfigs {

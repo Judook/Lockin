@@ -127,9 +127,10 @@ object QuickBreakDialog {
                 val btn = UiTheme.pillButton(activity, text, UiTheme.PillStyle.SECONDARY, compact = false) {
                     if (!isProceed) {
                         dialog.dismiss()
+                        Discipline.recordWrongMcq(activity, "quick break")
                         Toast.makeText(
                             activity,
-                            "Good call — staying locked in. Hourly quick break saved.",
+                            "Wrong answer (-7 discipline pts) — quick break cancelled. Stay focused.",
                             Toast.LENGTH_LONG
                         ).show()
                     } else if (idx + 1 < questions.size) {

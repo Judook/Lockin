@@ -80,7 +80,7 @@ class TutorialOverlay(
         Step(
             pageKey = "SETTINGS_MISC",
             title = "One last thing",
-            message = "Quick Break gives you one 2-minute pause per hour during study. Backup & Restore saves everything to a .json file. And if you ever want to see this tour again, it's right here under Miscellaneous."
+            message = "During a study session, LockIn switches to a stripped-down focus screen with only your timer, Emergency Bypass, 2-Minute Quick Break, and today's score graph. Backup & Restore saves everything to a .json file, and this tour is always right here under Miscellaneous."
         )
     )
 

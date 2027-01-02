@@ -11,9 +11,33 @@ object Changelog {
         val notes: List<String>
     )
 
-    const val LATEST_VERSION = "v1.6.1"
+    const val LATEST_VERSION = "v1.6.2"
 
     val releases = listOf(
+        Release(
+            version = "v1.6.2",
+            headline = "Distraction-Free Single-Screen Focus Mode",
+            notes = listOf(
+                "During active study sessions, LockIn now locks to one ultra-clean screen showing only the LockIn header, Focus Active status & end time, Emergency Bypass and 2-Minute Quick Break buttons, and a minimal Today's Stats card (7-day strip, points today, and score curve).",
+                "Settings, Controls, Event Log, and all other pages are completely hidden and inaccessible while a study session is active, automatically returning to the full interface during break times.",
+                "Moved the 2-Minute Quick Break button directly onto the active focus screen and removed Quick Break from Settings."
+            )
+        ),
+        Release(
+            version = "v1.6.1.2",
+            headline = "Penalty for Incorrect Bypass & Quick-Break Answers",
+            notes = listOf(
+                "Answering any confirmation question incorrectly during an Emergency Bypass (30m/12h) or Quick 2-Minute Break now deducts -7 discipline points and logs the deduction.",
+                "Explicitly tapping "Stay Locked In" remains completely penalty-free."
+            )
+        ),
+        Release(
+            version = "v1.6.1.1",
+            headline = "Tighter Distraction Point-Loss Ramp",
+            notes = listOf(
+                "Tightened the unapproved distracting-app penalty ramp so loss velocity increases sooner and steeper over the day: 0–10m (0.50 pts/min), 10–25m (0.60), 25–35m (0.70), 35–50m (0.80), and 50m+ (0.90 pts/min, uncapped)."
+            )
+        ),
         Release(
             version = "v1.6.1",
             headline = "Very Slowly Accelerating Distraction Point Loss",

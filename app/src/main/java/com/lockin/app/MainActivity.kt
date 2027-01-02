@@ -57,13 +57,13 @@ class MainActivity : Activity() {
         HOME, TIMETABLE, APPS, WEBSITES, CALENDAR, VACATION, LOG, DIGEST,
         SETTINGS,
         SETTINGS_APPEARANCE, SETTINGS_FOCUS, SETTINGS_NOTIFICATIONS,
-        SETTINGS_QUICK_BREAK, SETTINGS_BACKUP, SETTINGS_PERMISSIONS, SETTINGS_MISC,
+        SETTINGS_BACKUP, SETTINGS_PERMISSIONS, SETTINGS_MISC,
         TIMERS, CHANGELOG
     }
 
     private fun isSettingsSubPage(p: Page): Boolean =
         p == Page.SETTINGS_APPEARANCE || p == Page.SETTINGS_FOCUS ||
-            p == Page.SETTINGS_NOTIFICATIONS || p == Page.SETTINGS_QUICK_BREAK ||
+            p == Page.SETTINGS_NOTIFICATIONS ||
             p == Page.SETTINGS_BACKUP || p == Page.SETTINGS_PERMISSIONS ||
             p == Page.SETTINGS_MISC
     private enum class AppFilter { ALL, BLOCKED, UNBLOCKED }
@@ -84,6 +84,7 @@ class MainActivity : Activity() {
     private lateinit var statusDetail: TextView
     private lateinit var protectionText: TextView
     private lateinit var bypassBtn: Button
+    private lateinit var homeQuickBreakBtn: Button
     private lateinit var relockBtn: Button
     private lateinit var endExtraBreakBtn: Button
     private lateinit var endQuickBreakBtn: Button
@@ -91,15 +92,20 @@ class MainActivity : Activity() {
     private lateinit var endNormalBreakBtn: Button
     private lateinit var extraBreakActionsBox: LinearLayout
     private var lastExtraBreakSig = ""
+    private lateinit var instantRow: LinearLayout
     private lateinit var startInstantBtn: Button
     private lateinit var cancelInstantBtn: Button
     private lateinit var dayText: TextView
+    private lateinit var dayBtnRow: LinearLayout
     private lateinit var btnHoliday: Button
     private lateinit var btnSchool: Button
     private lateinit var consistencyRow: LinearLayout
     private var lastConsistencySig = ""
     private lateinit var homeStatsText: TextView
     private lateinit var scoreCurveView: ScoreCurveView
+    private lateinit var navCalendarBtn: Button
+    private lateinit var homeNavCard: LinearLayout
+    private lateinit var homeLogCard: LinearLayout
     private lateinit var navDigestBtn: Button
     private lateinit var homeLogPreview: TextView
     private val homeCards = ArrayList<View>()
@@ -182,9 +188,6 @@ class MainActivity : Activity() {
     private lateinit var preSessionWarnRow: UiTheme.SettingsRowViews
     private lateinit var examCountdownRow: UiTheme.SettingsRowViews
     private lateinit var timersSettingRow: UiTheme.SettingsRowViews
-
-    private lateinit var quickBreakStatusText: TextView
-    private lateinit var quickBreakRow: UiTheme.SettingsRowViews
 
     private lateinit var exportBackupRow: UiTheme.SettingsRowViews
     private lateinit var restoreBackupRow: UiTheme.SettingsRowViews
@@ -274,7 +277,7 @@ class MainActivity : Activity() {
         buildChangelogPage()
         buildPermissionGateOverlay()
 
-        val startPage = if (intent.getBooleanExtra("open_digest", false)) Page.DIGEST else Page.HOME
+        val startPage = if (intent.getBooleanExtra("open_digest", false) && !Prefs.inSession(this)) Page.DIGEST else Page.HOME
         showPage(startPage, animate = false)
         setContentView(outerFrame)
 
@@ -319,7 +322,7 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
-        if (intent?.getBooleanExtra("open_digest", false) == true) {
+        if (intent?.getBooleanExtra("open_digest", false) == true && !Prefs.inSession(this)) {
             showPage(Page.DIGEST, animate = true)
         }
         if (intent?.getBooleanExtra("trigger_update_download", false) == true) {
@@ -376,7 +379,8 @@ class MainActivity : Activity() {
         container.addView(bar)
     }
 
-    private fun showPage(target: Page, animate: Boolean = true) {
+    private fun showPage(requestedTarget: Page, animate: Boolean = true) {
+        val target = if (Prefs.inSession(this)) Page.HOME else requestedTarget
         val prev = currentPage
         if (prev == Page.HOME && target != Page.HOME) {
             savedHomeScrollY = pageViews[Page.HOME]?.scrollY ?: savedHomeScrollY
@@ -462,7 +466,7 @@ class MainActivity : Activity() {
     }
 
     private fun maybeShowFirstRunTutorial() {
-        if (Prefs.tutorialPrompted(this) || firstRunPromptScheduled || tutorialOverlay != null) return
+        if (Prefs.tutorialPrompted(this) || firstRunPromptScheduled || tutorialOverlay != null || Prefs.inSession(this)) return
         if (::permGateOverlay.isInitialized && permGateOverlay.visibility == View.VISIBLE) return
         firstRunPromptScheduled = true
         TutorialOverlay.showFirstRunPrompt(
@@ -578,6 +582,12 @@ class MainActivity : Activity() {
                 refresh()
             }
         }
+        homeQuickBreakBtn = UiTheme.pillButton(this, "2-Minute Quick Break", UiTheme.PillStyle.SECONDARY) {
+            QuickBreakDialog.launch(this) {
+                LockInTileService.requestUpdate(this)
+                refresh()
+            }
+        }
         relockBtn = UiTheme.pillButton(this, "Re-lock Now", UiTheme.PillStyle.PRIMARY) {
             if (Prefs.isBypassActive(this)) {
                 val savedSec = Prefs.bypassRemainingSeconds(this)
@@ -664,6 +674,7 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         statusCard.addView(bypassBtn, UiTheme.fullWidthLp(this, topMarginDp = 14))
+        statusCard.addView(homeQuickBreakBtn, UiTheme.fullWidthLp(this, topMarginDp = 10))
         statusCard.addView(relockBtn, UiTheme.fullWidthLp(this, topMarginDp = 10))
         statusCard.addView(endExtraBreakBtn, UiTheme.fullWidthLp(this, topMarginDp = 10))
         statusCard.addView(endQuickBreakBtn, UiTheme.fullWidthLp(this, topMarginDp = 10))
@@ -690,7 +701,8 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Only sessions started via Instant Focus can be cancelled.", Toast.LENGTH_SHORT).show()
             }
         }
-        statusCard.addView(UiTheme.buttonRow(this, startInstantBtn, cancelInstantBtn, topMarginDp = 14))
+        instantRow = UiTheme.buttonRow(this, startInstantBtn, cancelInstantBtn, topMarginDp = 14)
+        statusCard.addView(instantRow)
 
         dayText = UiTheme.bodyText(this, "", secondary = true, sizeSp = 13.5f).apply {
             setPadding(0, dp(16), 0, dp(4))
@@ -711,7 +723,8 @@ class MainActivity : Activity() {
                 refresh()
             }
         }
-        statusCard.addView(UiTheme.buttonRow(this, btnHoliday, btnSchool, topMarginDp = 10))
+        dayBtnRow = UiTheme.buttonRow(this, btnHoliday, btnSchool, topMarginDp = 10)
+        statusCard.addView(dayBtnRow)
         addHomeCard(root, statusCard)
 
         // Card 2: Today's Stats (+ compact 7-day consistency strip)
@@ -732,14 +745,15 @@ class MainActivity : Activity() {
                 topMargin = dp(12)
             }
         )
-        val navCalendar = UiTheme.pillButton(this, "12-Month Discipline Calendar", UiTheme.PillStyle.SECONDARY, compact = true) {
+        navCalendarBtn = UiTheme.pillButton(this, "12-Month Discipline Calendar", UiTheme.PillStyle.SECONDARY, compact = true) {
             showPage(Page.CALENDAR)
         }
-        statsCard.addView(navCalendar, UiTheme.fullWidthLp(this, topMarginDp = 12))
+        statsCard.addView(navCalendarBtn, UiTheme.fullWidthLp(this, topMarginDp = 12))
         addHomeCard(root, statsCard)
 
         // Card 3: Dedicated Areas (Navigation Buttons)
-        val navCard = UiTheme.card(this)
+        homeNavCard = UiTheme.card(this)
+        val navCard = homeNavCard
         navCard.addView(UiTheme.sectionTitle(this, "Controls"))
         val navTimetable = UiTheme.pillButton(this, "Timetable", UiTheme.PillStyle.SECONDARY) {
             showPage(Page.TIMETABLE)
@@ -762,7 +776,8 @@ class MainActivity : Activity() {
         addHomeCard(root, navCard)
 
         // Card 4: Recent Event Log Preview
-        val logCard = UiTheme.card(this)
+        homeLogCard = UiTheme.card(this)
+        val logCard = homeLogCard
         val logHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1644,15 +1659,7 @@ class MainActivity : Activity() {
                 subtitle = "Batching, 5m warning, countdown, app & site timers"
             ) { showPage(Page.SETTINGS_NOTIFICATIONS) }.root
         )
-        categories.addView(UiTheme.settingsDivider(this))
 
-        categories.addView(
-            UiTheme.settingsRow(
-                this,
-                title = "Quick Break",
-                subtitle = "2-minute pause during active focus sessions"
-            ) { showPage(Page.SETTINGS_QUICK_BREAK) }.root
-        )
         categories.addView(UiTheme.settingsDivider(this))
 
         categories.addView(
@@ -1728,7 +1735,6 @@ class MainActivity : Activity() {
         buildSettingsAppearancePage()
         buildSettingsFocusPage()
         buildSettingsNotificationsPage()
-        buildSettingsQuickBreakPage()
         buildSettingsBackupPage()
         buildSettingsPermissionsPage()
         buildSettingsMiscPage()
@@ -1914,38 +1920,6 @@ class MainActivity : Activity() {
             showPage(Page.TIMERS)
         }
         group.addView(timersSettingRow.root)
-        root.addView(group)
-    }
-
-    private fun buildSettingsQuickBreakPage() {
-        val root = makePageRoot(Page.SETTINGS_QUICK_BREAK)
-        addSubPageHeader(root, "Quick Break", backTarget = Page.SETTINGS)
-
-        quickBreakStatusText = UiTheme.bodyText(this, "", secondary = true, sizeSp = 13.5f).apply {
-            setPadding(dp(4), 0, dp(4), dp(14))
-        }
-        root.addView(quickBreakStatusText)
-
-        val group = UiTheme.settingsGroup(this)
-        quickBreakRow = UiTheme.settingsRow(
-            this,
-            title = "Take 2-Minute Break",
-            subtitle = "1 quick break per hour during active focus sessions"
-        ) {
-            if (!Prefs.inSession(this)) {
-                Toast.makeText(this, "Only available during active focus sessions.", Toast.LENGTH_SHORT).show()
-                return@settingsRow
-            }
-            if (!Prefs.canUseQuickBreak(this)) {
-                Toast.makeText(this, "Hourly quick break already used.", Toast.LENGTH_SHORT).show()
-                return@settingsRow
-            }
-            QuickBreakDialog.launch(this) {
-                LockInTileService.requestUpdate(this)
-                refresh()
-            }
-        }
-        group.addView(quickBreakRow.root)
         root.addView(group)
     }
 
@@ -3501,6 +3475,13 @@ class MainActivity : Activity() {
 
     private fun refresh() {
         NotificationBatcher.tickTransition(this)
+        if (Prefs.inSession(this)) {
+            if (tutorialOverlay != null) closeTutorial(returnHome = false)
+            if (currentPage != Page.HOME) {
+                showPage(Page.HOME, animate = false)
+                return
+            }
+        }
         val vacation = Prefs.isVacationActive(this)
         val hol = Prefs.isHoliday(this)
         val cur = if (vacation) null else Schedule.current(this, hol)
@@ -3545,8 +3526,7 @@ class MainActivity : Activity() {
             instantActive -> {
                 statusBadge.text = "Instant Focus Active"
                 statusBadge.setTextColor(UiTheme.accent(this))
-                statusDetail.text = "${Prefs.instantRemainingMinutes(this)}m remaining  •  Tap Cancel Instant anytime to end.\n" +
-                    "Distractions blocked today: ${Prefs.blocksToday(this)}"
+                statusDetail.text = "${Prefs.instantRemainingMinutes(this)}m remaining"
                 bypassBtn.visibility = View.GONE
                 relockBtn.visibility = View.GONE
                 endExtraBreakBtn.visibility = View.GONE
@@ -3595,9 +3575,7 @@ class MainActivity : Activity() {
                 val left = maxOf(0, targetEnd - n)
                 statusBadge.text = "Focus Active (Started Early)"
                 statusBadge.setTextColor(UiTheme.accent(this))
-                statusDetail.text = "Locked until ${Schedule.fmt(targetEnd)} (${left / 60}h ${left % 60}m left)\n" +
-                    "Apps, websites, timetable, vacation, and day mode are locked.\n" +
-                    "Distractions blocked today: ${Prefs.blocksToday(this)}"
+                statusDetail.text = "Until ${Schedule.fmt(targetEnd)} (${left / 60}h ${left % 60}m left)"
                 bypassBtn.visibility = View.VISIBLE
                 bypassBtn.text = "Emergency Bypass ($bypassLeft/${Prefs.MAX_WEEKLY_BYPASSES} left this week)"
                 bypassBtn.isEnabled = bypassLeft > 0
@@ -3609,19 +3587,16 @@ class MainActivity : Activity() {
             }
             cur != null -> {
                 val left = maxOf(0, cur.second - n)
-                val graceLine = if (graceActive) "\nException apps grace timer: ${Prefs.graceRemainingLabel(this)} left" else ""
                 statusBadge.text = "Focus Active"
                 statusBadge.setTextColor(UiTheme.accent(this))
-                statusDetail.text = "Until ${Schedule.fmt(cur.second)} (${left / 60}h ${left % 60}m left)\n" +
-                    "Apps, websites, timetable, vacation, and day mode are locked.\n" +
-                    "Distractions blocked today: ${Prefs.blocksToday(this)}$graceLine"
+                statusDetail.text = "Until ${Schedule.fmt(cur.second)} (${left / 60}h ${left % 60}m left)"
                 bypassBtn.visibility = View.VISIBLE
                 bypassBtn.text = "Emergency Bypass ($bypassLeft/${Prefs.MAX_WEEKLY_BYPASSES} left this week)"
                 bypassBtn.isEnabled = bypassLeft > 0
                 relockBtn.visibility = View.GONE
                 endExtraBreakBtn.visibility = View.GONE
                 endQuickBreakBtn.visibility = View.GONE
-                lockGraceNowBtn.visibility = if (graceActive) View.VISIBLE else View.GONE
+                lockGraceNowBtn.visibility = View.GONE
                 endNormalBreakBtn.visibility = View.GONE
             }
             else -> {
@@ -3645,19 +3620,35 @@ class MainActivity : Activity() {
             }
         }
 
-        // Settings -> Quick Break status
-        val qbReady = inActiveFocus && Prefs.canUseQuickBreak(this)
-        quickBreakStatusText.text = when {
-            quickBreakActive -> "Quick break active — ${Prefs.quickBreakRemainingLabel(this)} remaining."
-            !inActiveFocus -> "1 quick 2-minute break per hour, available during active focus sessions."
-            Prefs.canUseQuickBreak(this) -> "1 quick 2-minute break available this hour. Requires answering 2 confirmation questions."
-            else -> "Hourly quick break used. Available again in ${Prefs.quickBreakCooldownMinutes(this)}m."
-        }
-        UiTheme.setSettingsRowLocked(quickBreakRow, !qbReady)
-        when {
-            quickBreakActive -> UiTheme.setSettingsRowValue(this, quickBreakRow, "Active", warn = true)
-            qbReady -> UiTheme.setSettingsRowValue(this, quickBreakRow, "Available", accent = true)
-            else -> UiTheme.setSettingsRowValue(this, quickBreakRow, "Unavailable")
+        // Distraction-free minimal Focus Mode UI vs full Break-Time UI
+        settingsIconBtn.visibility = if (inActiveFocus) View.GONE else View.VISIBLE
+        protectionText.visibility = if (inActiveFocus) View.GONE else View.VISIBLE
+        dayText.visibility = if (inActiveFocus) View.GONE else View.VISIBLE
+        dayBtnRow.visibility = if (inActiveFocus) View.GONE else View.VISIBLE
+        navCalendarBtn.visibility = if (inActiveFocus) View.GONE else View.VISIBLE
+        homeNavCard.visibility = if (inActiveFocus) View.GONE else View.VISIBLE
+        homeLogCard.visibility = if (inActiveFocus) View.GONE else View.VISIBLE
+
+        if (inActiveFocus) {
+            // Only show Cancel Instant during Instant Focus; hide Instant row during scheduled focus
+            instantRow.visibility = if (instantActive) View.VISIBLE else View.GONE
+            startInstantBtn.visibility = if (instantActive) View.GONE else View.VISIBLE
+            cancelInstantBtn.visibility = if (instantActive) View.VISIBLE else View.GONE
+
+            // 2-Minute Quick Break button moved directly onto the Focus screen
+            homeQuickBreakBtn.visibility = View.VISIBLE
+            val qbReady = Prefs.canUseQuickBreak(this)
+            homeQuickBreakBtn.isEnabled = qbReady
+            homeQuickBreakBtn.text = if (qbReady) {
+                "2-Minute Quick Break"
+            } else {
+                "2-Min Quick Break (${Prefs.quickBreakCooldownMinutes(this)}m)"
+            }
+        } else {
+            instantRow.visibility = View.VISIBLE
+            startInstantBtn.visibility = View.VISIBLE
+            cancelInstantBtn.visibility = View.VISIBLE
+            homeQuickBreakBtn.visibility = View.GONE
         }
 
         // Available one-time Extra Breaks whose window includes right now
@@ -3717,8 +3708,15 @@ class MainActivity : Activity() {
         UiTheme.stylePill(this, btnSchool, if (Prefs.isAnswered(this) && !hol) UiTheme.PillStyle.PRIMARY else UiTheme.PillStyle.SECONDARY)
 
         // Home Stats + Compact 7-Day Consistency Strip + Daily Score Curve + Recent Event Log Preview
+        if (inActiveFocus) {
+            extraBreakActionsBox.visibility = View.GONE
+        }
         renderConsistencyStrip()
-        homeStatsText.text = Discipline.summary(this)
+        homeStatsText.text = if (inActiveFocus) {
+            "Points today: ${Discipline.todayStats(this).score()}/100"
+        } else {
+            Discipline.summary(this)
+        }
         scoreCurveView.setPoints(Discipline.todayScoreTimeline(this))
         val recent = EventLog.list(this).take(5)
         homeLogPreview.text = if (recent.isEmpty()) "No events logged yet." else recent.joinToString("\n")
