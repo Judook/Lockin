@@ -53,7 +53,19 @@ class MainActivity : Activity() {
         private const val REQ_RESTORE_BACKUP = 9002
     }
 
-    private enum class Page { HOME, TIMETABLE, APPS, WEBSITES, CALENDAR, VACATION, LOG, DIGEST, SETTINGS, TIMERS, CHANGELOG }
+    private enum class Page {
+        HOME, TIMETABLE, APPS, WEBSITES, CALENDAR, VACATION, LOG, DIGEST,
+        SETTINGS,
+        SETTINGS_APPEARANCE, SETTINGS_FOCUS, SETTINGS_NOTIFICATIONS,
+        SETTINGS_QUICK_BREAK, SETTINGS_BACKUP, SETTINGS_PERMISSIONS, SETTINGS_MISC,
+        TIMERS, CHANGELOG
+    }
+
+    private fun isSettingsSubPage(p: Page): Boolean =
+        p == Page.SETTINGS_APPEARANCE || p == Page.SETTINGS_FOCUS ||
+            p == Page.SETTINGS_NOTIFICATIONS || p == Page.SETTINGS_QUICK_BREAK ||
+            p == Page.SETTINGS_BACKUP || p == Page.SETTINGS_PERMISSIONS ||
+            p == Page.SETTINGS_MISC
     private enum class AppFilter { ALL, BLOCKED, UNBLOCKED }
     private enum class AllowFilter { ALL, ALLOWED, BLOCKED }
 
@@ -151,19 +163,31 @@ class MainActivity : Activity() {
     private lateinit var digestStatusText: TextView
     private lateinit var digestListContainer: LinearLayout
 
-    // Settings widgets
-    private lateinit var themeSettingBtn: Button
-    private lateinit var fontSettingBtn: Button
-    private lateinit var animationsBtn: Button
-    private lateinit var autoRedirectBtn: Button
-    private lateinit var defaultStudyAppBtn: Button
-    private lateinit var batchNotifBtn: Button
-    private lateinit var approvedBtn: Button
-    private lateinit var graceTimerBtn: Button
-    private lateinit var examCountdownBtn: Button
-    private lateinit var preSessionWarnBtn: Button
-    private lateinit var timersSettingBtn: Button
+    // Settings list-view rows (main + nested sub-pages)
+    private lateinit var settingsPermCategoryRow: UiTheme.SettingsRowViews
+    private lateinit var settingsPermCategoryDiv: View
+    private lateinit var checkUpdatesRow: UiTheme.SettingsRowViews
+    private var checkingUpdates = false
+
+    private lateinit var themeSettingRow: UiTheme.SettingsRowViews
+    private lateinit var fontSettingRow: UiTheme.SettingsRowViews
+    private lateinit var animationsRow: UiTheme.SettingsRowViews
+
+    private lateinit var autoRedirectRow: UiTheme.SettingsRowViews
+    private lateinit var defaultStudyAppRow: UiTheme.SettingsRowViews
+    private lateinit var approvedRow: UiTheme.SettingsRowViews
+    private lateinit var graceTimerRow: UiTheme.SettingsRowViews
+
+    private lateinit var batchNotifRow: UiTheme.SettingsRowViews
+    private lateinit var preSessionWarnRow: UiTheme.SettingsRowViews
+    private lateinit var examCountdownRow: UiTheme.SettingsRowViews
+    private lateinit var timersSettingRow: UiTheme.SettingsRowViews
+
     private lateinit var quickBreakStatusText: TextView
+    private lateinit var quickBreakRow: UiTheme.SettingsRowViews
+
+    private lateinit var exportBackupRow: UiTheme.SettingsRowViews
+    private lateinit var restoreBackupRow: UiTheme.SettingsRowViews
 
     // App & Website Timers page widgets
     private lateinit var timersLockNote: TextView
@@ -174,19 +198,18 @@ class MainActivity : Activity() {
     private lateinit var addWebsiteTimerBtn: Button
     private lateinit var websiteTimersContainer: LinearLayout
     private var lastTimersSig = ""
-    private lateinit var quickBreakBtn: Button
-    private lateinit var exportBackupBtn: Button
-    private lateinit var restoreBackupBtn: Button
-    private lateinit var checkUpdatesBtn: Button
+
     private data class PermItem(
-        val settingsBtn: Button,
+        val settingsRow: UiTheme.SettingsRowViews,
         val label: String,
         val ok: () -> Boolean,
         val intent: Intent
     )
 
-    private lateinit var permCard: LinearLayout
     private lateinit var permA11yHintBox: LinearLayout
+    private lateinit var permAllOkNote: TextView
+    private var tutorialOverlay: TutorialOverlay? = null
+    private var firstRunPromptScheduled = false
     private lateinit var permGateOverlay: FrameLayout
     private lateinit var permGateList: LinearLayout
     private var lastPermGateSig = ""
@@ -282,12 +305,15 @@ class MainActivity : Activity() {
             val splash = LockSplashOverlay(this) {
                 outerFrame.removeViewAt(outerFrame.childCount - 1)
                 animateHomeIn()
+                outerFrame.postDelayed({ maybeShowFirstRunTutorial() }, 280L)
             }
             outerFrame.addView(
                 splash,
                 FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
             )
             splash.play()
+        } else if (b == null) {
+            outerFrame.post { maybeShowFirstRunTutorial() }
         }
     }
 
@@ -390,7 +416,11 @@ class MainActivity : Activity() {
                     sv.scrollTo(0, 0)
                 }
                 if (shouldAnim) {
-                    val slideFrom = if (target == Page.HOME || ((prev == Page.CHANGELOG || prev == Page.TIMERS) && target == Page.SETTINGS)) {
+                    val slideFrom = if (
+                        target == Page.HOME ||
+                        (target == Page.SETTINGS && (prev == Page.CHANGELOG || isSettingsSubPage(prev))) ||
+                        (target == Page.SETTINGS_NOTIFICATIONS && prev == Page.TIMERS)
+                    ) {
                         -dp(18).toFloat()
                     } else {
                         dp(18).toFloat()
@@ -419,10 +449,76 @@ class MainActivity : Activity() {
             super.onBackPressed()
             return
         }
-        when (currentPage) {
-            Page.CHANGELOG, Page.TIMERS -> showPage(Page.SETTINGS, animate = true)
-            Page.HOME -> super.onBackPressed()
+        if (tutorialOverlay != null) {
+            tutorialOverlay?.handleBack()
+            return
+        }
+        when {
+            currentPage == Page.TIMERS -> showPage(Page.SETTINGS_NOTIFICATIONS, animate = true)
+            currentPage == Page.CHANGELOG || isSettingsSubPage(currentPage) -> showPage(Page.SETTINGS, animate = true)
+            currentPage == Page.HOME -> super.onBackPressed()
             else -> showPage(Page.HOME, animate = true)
+        }
+    }
+
+    private fun maybeShowFirstRunTutorial() {
+        if (Prefs.tutorialPrompted(this) || firstRunPromptScheduled || tutorialOverlay != null) return
+        if (::permGateOverlay.isInitialized && permGateOverlay.visibility == View.VISIBLE) return
+        firstRunPromptScheduled = true
+        TutorialOverlay.showFirstRunPrompt(
+            this,
+            onStart = {
+                Prefs.setTutorialPrompted(this, true)
+                startTutorial()
+            },
+            onSkip = {
+                Prefs.setTutorialPrompted(this, true)
+            }
+        )
+    }
+
+    private fun startTutorial() {
+        closeTutorial(returnHome = false)
+        val overlay = TutorialOverlay(
+            this,
+            onNavigatePage = { key ->
+                val target = when (key) {
+                    "HOME" -> Page.HOME
+                    "TIMETABLE" -> Page.TIMETABLE
+                    "APPS" -> Page.APPS
+                    "WEBSITES" -> Page.WEBSITES
+                    "CALENDAR" -> Page.CALENDAR
+                    "DIGEST" -> Page.DIGEST
+                    "SETTINGS" -> Page.SETTINGS
+                    "SETTINGS_APPEARANCE" -> Page.SETTINGS_APPEARANCE
+                    "SETTINGS_FOCUS" -> Page.SETTINGS_FOCUS
+                    "SETTINGS_NOTIFICATIONS" -> Page.SETTINGS_NOTIFICATIONS
+                    "SETTINGS_MISC" -> Page.SETTINGS_MISC
+                    else -> Page.HOME
+                }
+                if (currentPage != target) {
+                    showPage(target, animate = true)
+                }
+            },
+            onFinish = {
+                closeTutorial(returnHome = true)
+            }
+        )
+        tutorialOverlay = overlay
+        outerFrame.addView(
+            overlay,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        if (::permGateOverlay.isInitialized) {
+            permGateOverlay.bringToFront()
+        }
+    }
+
+    private fun closeTutorial(returnHome: Boolean = false) {
+        tutorialOverlay?.let { outerFrame.removeView(it) }
+        tutorialOverlay = null
+        if (returnHome && currentPage != Page.HOME) {
+            showPage(Page.HOME, animate = true)
         }
     }
 
@@ -1514,85 +1610,243 @@ class MainActivity : Activity() {
         }
     }
 
-    // --- Page 8: Dedicated Settings Screen ---
+    // --- Page 8: Nested List-View Settings & Sub-Pages ---
 
     private fun buildSettingsPage() {
         val root = makePageRoot(Page.SETTINGS)
         addSubPageHeader(root, "Settings")
 
-        // Appearance & Animations card
-        val appCard = UiTheme.card(this)
-        appCard.addView(UiTheme.sectionTitle(this, "Appearance"))
-        themeSettingBtn = UiTheme.pillButton(this, "Accent Theme", UiTheme.PillStyle.PRIMARY) {
+        // Main Settings categories (clean list rows only)
+        val categories = UiTheme.settingsGroup(this)
+
+        categories.addView(
+            UiTheme.settingsRow(
+                this,
+                title = "Appearance",
+                subtitle = "Accent theme, typography, animations"
+            ) { showPage(Page.SETTINGS_APPEARANCE) }.root
+        )
+        categories.addView(UiTheme.settingsDivider(this))
+
+        categories.addView(
+            UiTheme.settingsRow(
+                this,
+                title = "Focus & Blocking",
+                subtitle = "Auto-redirect, study apps, 10m grace timer"
+            ) { showPage(Page.SETTINGS_FOCUS) }.root
+        )
+        categories.addView(UiTheme.settingsDivider(this))
+
+        categories.addView(
+            UiTheme.settingsRow(
+                this,
+                title = "Notifications & Timers",
+                subtitle = "Batching, 5m warning, countdown, app & site timers"
+            ) { showPage(Page.SETTINGS_NOTIFICATIONS) }.root
+        )
+        categories.addView(UiTheme.settingsDivider(this))
+
+        categories.addView(
+            UiTheme.settingsRow(
+                this,
+                title = "Quick Break",
+                subtitle = "2-minute pause during active focus sessions"
+            ) { showPage(Page.SETTINGS_QUICK_BREAK) }.root
+        )
+        categories.addView(UiTheme.settingsDivider(this))
+
+        categories.addView(
+            UiTheme.settingsRow(
+                this,
+                title = "Backup & Restore",
+                subtitle = "Export or restore a .json backup"
+            ) { showPage(Page.SETTINGS_BACKUP) }.root
+        )
+
+        // Permissions row (hidden automatically once all permissions are granted)
+        settingsPermCategoryDiv = UiTheme.settingsDivider(this)
+        categories.addView(settingsPermCategoryDiv)
+        settingsPermCategoryRow = UiTheme.settingsRow(
+            this,
+            title = "Permissions",
+            subtitle = "Some permissions need attention",
+            valueText = "FIX"
+        ) { showPage(Page.SETTINGS_PERMISSIONS) }
+        UiTheme.setSettingsRowValue(this, settingsPermCategoryRow, "FIX", warn = true)
+        categories.addView(settingsPermCategoryRow.root)
+
+        categories.addView(UiTheme.settingsDivider(this))
+        categories.addView(
+            UiTheme.settingsRow(
+                this,
+                title = "Miscellaneous",
+                subtitle = "Tutorial, app info"
+            ) { showPage(Page.SETTINGS_MISC) }.root
+        )
+        root.addView(categories)
+
+        // Bottom of main Settings: Check for Updates & Changelog
+        val footerGroup = UiTheme.settingsGroup(this)
+        checkUpdatesRow = UiTheme.settingsRow(
+            this,
+            title = "Check for Updates",
+            subtitle = "Current: ${AppUpdater.currentVersionName(this)}"
+        ) {
+            if (checkingUpdates) return@settingsRow
+            val cached = AppUpdater.latestAvailable
+            if (cached != null) {
+                AppUpdater.showUpdateDialog(this, cached) { updateCheckButtonUi() }
+                return@settingsRow
+            }
+            checkingUpdates = true
+            UiTheme.setSettingsRowValue(this, checkUpdatesRow, "Checking…")
+            AppUpdater.checkForUpdate(this, manual = true) { update, err ->
+                checkingUpdates = false
+                updateCheckButtonUi()
+                when {
+                    update != null -> AppUpdater.showUpdateDialog(this, update) { updateCheckButtonUi() }
+                    err != null -> Toast.makeText(this, err, Toast.LENGTH_SHORT).show()
+                    else -> Toast.makeText(this, "LockIn is up to date (${AppUpdater.currentVersionName(this)})", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        footerGroup.addView(checkUpdatesRow.root)
+        footerGroup.addView(UiTheme.settingsDivider(this))
+
+        val changelogRow = UiTheme.settingsRow(
+            this,
+            title = "Changelog",
+            subtitle = "What's new in ${Changelog.LATEST_VERSION}",
+            valueText = Changelog.LATEST_VERSION
+        ) {
+            showPage(Page.CHANGELOG)
+        }
+        footerGroup.addView(changelogRow.root)
+        root.addView(footerGroup)
+
+        // Build nested sub-pages
+        buildSettingsAppearancePage()
+        buildSettingsFocusPage()
+        buildSettingsNotificationsPage()
+        buildSettingsQuickBreakPage()
+        buildSettingsBackupPage()
+        buildSettingsPermissionsPage()
+        buildSettingsMiscPage()
+
+        updateRedirectButtons()
+        updateCheckButtonUi()
+    }
+
+    private fun buildSettingsAppearancePage() {
+        val root = makePageRoot(Page.SETTINGS_APPEARANCE)
+        addSubPageHeader(root, "Appearance", backTarget = Page.SETTINGS)
+
+        val group = UiTheme.settingsGroup(this)
+        themeSettingRow = UiTheme.settingsRow(
+            this,
+            title = "Accent Theme",
+            subtitle = "Presets, custom color, or gradual Hue Shift"
+        ) {
             UiTheme.showThemePicker(this) { reapplyTheme() }
         }
-        fontSettingBtn = UiTheme.pillButton(this, "Typography", UiTheme.PillStyle.SECONDARY) {
+        group.addView(themeSettingRow.root)
+        group.addView(UiTheme.settingsDivider(this))
+
+        fontSettingRow = UiTheme.settingsRow(
+            this,
+            title = "Typography",
+            subtitle = "Choose app font"
+        ) {
             showFontPicker()
         }
-        appCard.addView(UiTheme.buttonRow(this, themeSettingBtn, fontSettingBtn, topMarginDp = 6))
+        group.addView(fontSettingRow.root)
+        group.addView(UiTheme.settingsDivider(this))
 
-        animationsBtn = UiTheme.pillButton(this, "", UiTheme.PillStyle.SECONDARY, compact = true) {
+        animationsRow = UiTheme.settingsRow(
+            this,
+            title = "Animations",
+            subtitle = "Smooth transitions and press feedback",
+            showChevron = false
+        ) {
             val next = !Prefs.animationsEnabled(this)
             Prefs.setAnimationsEnabled(this, next)
             UiTheme.applyAnimationsTree(this, pageHost)
             EventLog.add(this, if (next) "Enabled app animations" else "Disabled all app animations")
             updateRedirectButtons()
         }
-        appCard.addView(animationsBtn, UiTheme.fullWidthLp(this, topMarginDp = 10))
-        root.addView(appCard)
+        group.addView(animationsRow.root)
+        root.addView(group)
+    }
 
-        // Block Screen, Notifications & Bypass card
-        val blockCard = UiTheme.card(this)
-        blockCard.addView(UiTheme.sectionTitle(this, "Block Screen & Bypass"))
-        blockCard.addView(UiTheme.bodyText(
+    private fun buildSettingsFocusPage() {
+        val root = makePageRoot(Page.SETTINGS_FOCUS)
+        addSubPageHeader(root, "Focus & Blocking", backTarget = Page.SETTINGS)
+
+        root.addView(
+            UiTheme.bodyText(
+                this,
+                "These options lock during active study sessions and can be changed during breaks.",
+                secondary = true,
+                sizeSp = 13f
+            ).apply { setPadding(dp(4), 0, dp(4), dp(12)) }
+        )
+
+        val group = UiTheme.settingsGroup(this)
+        autoRedirectRow = UiTheme.settingsRow(
             this,
-            "After 5 seconds on the block screen, LockIn can automatically open your chosen study app. Weekly bypass duration can be changed during break times only.",
-            secondary = true,
-            sizeSp = 13.5f
-        ).apply { setPadding(0, 0, 0, dp(10)) })
-
-        autoRedirectBtn = UiTheme.pillButton(this, "", UiTheme.PillStyle.SECONDARY, compact = true) {
+            title = "5s Study Auto-Redirect",
+            subtitle = "Open your default study app after 5s on the block screen",
+            showChevron = false
+        ) {
             if (Prefs.inSession(this)) {
                 Toast.makeText(this, "Locked during active study sessions.", Toast.LENGTH_SHORT).show()
-                return@pillButton
+                return@settingsRow
             }
             val next = !Prefs.autoRedirectEnabled(this)
             Prefs.setAutoRedirectEnabled(this, next)
             EventLog.add(this, if (next) "Enabled 5s study auto-redirect" else "Disabled 5s study auto-redirect")
             updateRedirectButtons()
         }
-        defaultStudyAppBtn = UiTheme.pillButton(this, "", UiTheme.PillStyle.SECONDARY, compact = true) {
+        group.addView(autoRedirectRow.root)
+        group.addView(UiTheme.settingsDivider(this))
+
+        defaultStudyAppRow = UiTheme.settingsRow(
+            this,
+            title = "Default Study App",
+            subtitle = "App opened automatically by auto-redirect"
+        ) {
             if (Prefs.inSession(this)) {
                 Toast.makeText(this, "Locked during active study sessions.", Toast.LENGTH_SHORT).show()
-                return@pillButton
+                return@settingsRow
             }
             pickDefaultStudyApp()
         }
-        blockCard.addView(UiTheme.buttonRow(this, autoRedirectBtn, defaultStudyAppBtn, topMarginDp = 6))
+        group.addView(defaultStudyAppRow.root)
+        group.addView(UiTheme.settingsDivider(this))
 
-        batchNotifBtn = UiTheme.pillButton(this, "", UiTheme.PillStyle.SECONDARY, compact = true) {
+        approvedRow = UiTheme.settingsRow(
+            this,
+            title = "Approved Study Apps",
+            subtitle = "Apps that earn study points during focus"
+        ) {
             if (Prefs.inSession(this)) {
                 Toast.makeText(this, "Locked during active study sessions.", Toast.LENGTH_SHORT).show()
-                return@pillButton
-            }
-            val next = !Prefs.notifBatchingEnabled(this)
-            Prefs.setNotifBatchingEnabled(this, next)
-            EventLog.add(this, if (next) "Enabled notification batching" else "Disabled notification batching")
-            updateRedirectButtons()
-        }
-        approvedBtn = UiTheme.pillButton(this, "Approved Study Apps", UiTheme.PillStyle.SECONDARY, compact = true) {
-            if (Prefs.inSession(this)) {
-                Toast.makeText(this, "Locked during active study sessions.", Toast.LENGTH_SHORT).show()
-                return@pillButton
+                return@settingsRow
             }
             editApproved()
         }
-        blockCard.addView(UiTheme.buttonRow(this, batchNotifBtn, approvedBtn, topMarginDp = 12))
+        group.addView(approvedRow.root)
+        group.addView(UiTheme.settingsDivider(this))
 
-        graceTimerBtn = UiTheme.pillButton(this, "", UiTheme.PillStyle.SECONDARY, compact = true) {
+        graceTimerRow = UiTheme.settingsRow(
+            this,
+            title = "10-Min Grace Timer",
+            subtitle = "Allow exception apps briefly when a session begins",
+            showChevron = false
+        ) {
             if (Prefs.inSession(this)) {
                 Toast.makeText(this, "Grace timer can only be changed during break times.", Toast.LENGTH_SHORT).show()
-                return@pillButton
+                return@settingsRow
             }
             val next = !Prefs.graceTimerEnabled(this)
             Prefs.setGraceTimerEnabled(this, next)
@@ -1600,54 +1854,120 @@ class MainActivity : Activity() {
             EventLog.add(this, if (next) "Enabled 10-min grace timer" else "Disabled 10-min grace timer")
             updateRedirectButtons()
         }
-        blockCard.addView(graceTimerBtn, UiTheme.fullWidthLp(this, topMarginDp = 12))
+        group.addView(graceTimerRow.root)
+        root.addView(group)
+    }
 
-        examCountdownBtn = UiTheme.pillButton(this, "", UiTheme.PillStyle.SECONDARY, compact = true) {
-            showCountdownEditor()
+    private fun buildSettingsNotificationsPage() {
+        val root = makePageRoot(Page.SETTINGS_NOTIFICATIONS)
+        addSubPageHeader(root, "Notifications & Timers", backTarget = Page.SETTINGS)
+
+        val group = UiTheme.settingsGroup(this)
+        batchNotifRow = UiTheme.settingsRow(
+            this,
+            title = "Notification Batching",
+            subtitle = "Hold non-essential alerts until break time",
+            showChevron = false
+        ) {
+            if (Prefs.inSession(this)) {
+                Toast.makeText(this, "Locked during active study sessions.", Toast.LENGTH_SHORT).show()
+                return@settingsRow
+            }
+            val next = !Prefs.notifBatchingEnabled(this)
+            Prefs.setNotifBatchingEnabled(this, next)
+            EventLog.add(this, if (next) "Enabled notification batching" else "Disabled notification batching")
+            updateRedirectButtons()
         }
-        preSessionWarnBtn = UiTheme.pillButton(this, "", UiTheme.PillStyle.SECONDARY, compact = true) {
+        group.addView(batchNotifRow.root)
+        group.addView(UiTheme.settingsDivider(this))
+
+        preSessionWarnRow = UiTheme.settingsRow(
+            this,
+            title = "5-Min Pre-Session Warning",
+            subtitle = "Heads-up notification before a study window starts",
+            showChevron = false
+        ) {
             val next = !Prefs.preSessionWarningEnabled(this)
             Prefs.setPreSessionWarningEnabled(this, next)
             if (!next) Notifier.cancelPreSessionWarning(this)
             EventLog.add(this, if (next) "Enabled 5-min pre-session warning" else "Disabled 5-min pre-session warning")
             updateRedirectButtons()
         }
-        blockCard.addView(UiTheme.buttonRow(this, examCountdownBtn, preSessionWarnBtn, topMarginDp = 12))
+        group.addView(preSessionWarnRow.root)
+        group.addView(UiTheme.settingsDivider(this))
 
-        timersSettingBtn = UiTheme.pillButton(this, "App & Website Timers", UiTheme.PillStyle.SECONDARY, compact = true) {
+        examCountdownRow = UiTheme.settingsRow(
+            this,
+            title = "Block Screen Countdown",
+            subtitle = "Show an exam or goal day countdown when blocked"
+        ) {
+            showCountdownEditor()
+        }
+        group.addView(examCountdownRow.root)
+        group.addView(UiTheme.settingsDivider(this))
+
+        timersSettingRow = UiTheme.settingsRow(
+            this,
+            title = "App & Website Timers",
+            subtitle = "Daily time limits that stay locked until midnight"
+        ) {
             showPage(Page.TIMERS)
         }
-        blockCard.addView(timersSettingBtn, UiTheme.fullWidthLp(this, topMarginDp = 12))
-        updateRedirectButtons()
-        root.addView(blockCard)
+        group.addView(timersSettingRow.root)
+        root.addView(group)
+    }
 
-        // Quick 2-Minute Break card (1 per hour during active focus sessions)
-        val quickCard = UiTheme.card(this)
-        quickCard.addView(UiTheme.sectionTitle(this, "Quick 2-Minute Break"))
+    private fun buildSettingsQuickBreakPage() {
+        val root = makePageRoot(Page.SETTINGS_QUICK_BREAK)
+        addSubPageHeader(root, "Quick Break", backTarget = Page.SETTINGS)
+
         quickBreakStatusText = UiTheme.bodyText(this, "", secondary = true, sizeSp = 13.5f).apply {
-            setPadding(0, 0, 0, dp(10))
+            setPadding(dp(4), 0, dp(4), dp(14))
         }
-        quickCard.addView(quickBreakStatusText)
-        quickBreakBtn = UiTheme.pillButton(this, "Take 2-Minute Break", UiTheme.PillStyle.DANGER) {
+        root.addView(quickBreakStatusText)
+
+        val group = UiTheme.settingsGroup(this)
+        quickBreakRow = UiTheme.settingsRow(
+            this,
+            title = "Take 2-Minute Break",
+            subtitle = "1 quick break per hour during active focus sessions"
+        ) {
+            if (!Prefs.inSession(this)) {
+                Toast.makeText(this, "Only available during active focus sessions.", Toast.LENGTH_SHORT).show()
+                return@settingsRow
+            }
+            if (!Prefs.canUseQuickBreak(this)) {
+                Toast.makeText(this, "Hourly quick break already used.", Toast.LENGTH_SHORT).show()
+                return@settingsRow
+            }
             QuickBreakDialog.launch(this) {
                 LockInTileService.requestUpdate(this)
                 refresh()
             }
         }
-        quickCard.addView(quickBreakBtn, UiTheme.fullWidthLp(this, topMarginDp = 4))
-        root.addView(quickCard)
+        group.addView(quickBreakRow.root)
+        root.addView(group)
+    }
 
-        // Backup & Restore (.json) card
-        val backupCard = UiTheme.card(this)
-        backupCard.addView(UiTheme.sectionTitle(this, "Backup & Restore"))
-        backupCard.addView(UiTheme.bodyText(
+    private fun buildSettingsBackupPage() {
+        val root = makePageRoot(Page.SETTINGS_BACKUP)
+        addSubPageHeader(root, "Backup & Restore", backTarget = Page.SETTINGS)
+
+        root.addView(
+            UiTheme.bodyText(
+                this,
+                "Backups include timetables, extra breaks, blocked & exception apps, websites, theme, font, vacation, and event log (backwards compatible with all earlier backups).",
+                secondary = true,
+                sizeSp = 13f
+            ).apply { setPadding(dp(4), 0, dp(4), dp(12)) }
+        )
+
+        val group = UiTheme.settingsGroup(this)
+        exportBackupRow = UiTheme.settingsRow(
             this,
-            "Export or restore your timetables, extra breaks, blocked & exception apps, websites, theme, font, vacation, and event log as a .json file (backwards compatible with all earlier backups).",
-            secondary = true,
-            sizeSp = 13.5f
-        ).apply { setPadding(0, 0, 0, dp(10)) })
-
-        exportBackupBtn = UiTheme.pillButton(this, "Export (.json)", UiTheme.PillStyle.PRIMARY) {
+            title = "Export Backup (.json)",
+            subtitle = "Save your LockIn setup to a file"
+        ) {
             val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "application/json"
@@ -1659,10 +1979,17 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Unable to open file saver.", Toast.LENGTH_SHORT).show()
             }
         }
-        restoreBackupBtn = UiTheme.pillButton(this, "Restore (.json)", UiTheme.PillStyle.SECONDARY) {
+        group.addView(exportBackupRow.root)
+        group.addView(UiTheme.settingsDivider(this))
+
+        restoreBackupRow = UiTheme.settingsRow(
+            this,
+            title = "Restore Backup (.json)",
+            subtitle = "Load a previously saved LockIn backup"
+        ) {
             if (Prefs.inSession(this)) {
                 Toast.makeText(this, "Restore is locked during active study sessions.", Toast.LENGTH_SHORT).show()
-                return@pillButton
+                return@settingsRow
             }
             val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
@@ -1674,63 +2001,70 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Unable to open file picker.", Toast.LENGTH_SHORT).show()
             }
         }
-        backupCard.addView(UiTheme.buttonRow(this, exportBackupBtn, restoreBackupBtn, topMarginDp = 4))
-        root.addView(backupCard)
+        group.addView(restoreBackupRow.root)
+        root.addView(group)
+    }
 
-        // Permissions card (automatically hidden once all permissions are granted & satisfied)
-        permCard = UiTheme.card(this)
-        permCard.addView(UiTheme.sectionTitle(this, "Permissions"))
-        perm(permCard, "Accessibility > LockIn > ON (required)", { accessOk() },
-            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        permA11yHintBox = buildA11yRestrictedHintBox()
-        permCard.addView(permA11yHintBox, UiTheme.fullWidthLp(this, topMarginDp = 10))
-        perm(permCard, "Display over other apps (recommended)", { overlayOk() },
+    private fun buildSettingsPermissionsPage() {
+        val root = makePageRoot(Page.SETTINGS_PERMISSIONS)
+        addSubPageHeader(root, "Permissions", backTarget = Page.SETTINGS)
+
+        permAllOkNote = UiTheme.bodyText(
+            this,
+            "All permissions are granted. You're all set.",
+            secondary = true,
+            sizeSp = 13.5f
+        ).apply {
+            setPadding(dp(4), 0, dp(4), dp(12))
+            visibility = View.GONE
+        }
+        root.addView(permAllOkNote)
+
+        val group = UiTheme.settingsGroup(this)
+        perm(group, "Accessibility > LockIn > ON", "Required for instant app & website blocking", { accessOk() },
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), addTopDivider = false)
+        perm(group, "Display over other apps", "Recommended for block screen overlay", { overlayOk() },
             Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-        perm(permCard, "Usage access (backup mode)", { usageOk() }, Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-        perm(permCard, "Notifications (required)", { notifOk() },
+        perm(group, "Usage access", "Backup detection mode", { usageOk() },
+            Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+        perm(group, "Notifications", "Required for session & break alerts", { notifOk() },
             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-        perm(permCard, "Notification access (for notification batching)", { notifListenerOk() },
+        perm(group, "Notification access", "For notification batching & digest", { notifListenerOk() },
             Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        perm(permCard, "Battery: Unrestricted (recommended)", { batteryOk() },
+        perm(group, "Battery: Unrestricted", "Recommended to keep LockIn running", { batteryOk() },
             Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        perm(permCard, "Exact alarms (recommended)", { alarmOk() },
+        perm(group, "Exact alarms", "Recommended for precise session timing", { alarmOk() },
             Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
-        root.addView(permCard)
+        root.addView(group)
 
-        // Updates & Changelog row at the bottom of Settings
-        checkUpdatesBtn = UiTheme.pillButton(
-            this,
-            "Check for Updates",
-            UiTheme.PillStyle.SECONDARY,
-            compact = true
-        ) {
-            val cached = AppUpdater.latestAvailable
-            if (cached != null) {
-                AppUpdater.showUpdateDialog(this, cached) { updateCheckButtonUi() }
-                return@pillButton
-            }
-            checkUpdatesBtn.isEnabled = false
-            checkUpdatesBtn.text = "Checking…"
-            AppUpdater.checkForUpdate(this, manual = true) { update, err ->
-                checkUpdatesBtn.isEnabled = true
-                updateCheckButtonUi()
-                when {
-                    update != null -> AppUpdater.showUpdateDialog(this, update) { updateCheckButtonUi() }
-                    err != null -> Toast.makeText(this, err, Toast.LENGTH_SHORT).show()
-                    else -> Toast.makeText(this, "LockIn is up to date (${AppUpdater.currentVersionName(this)})", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-        val changelogBtn = UiTheme.pillButton(
-            this,
-            "Changelog  •  ${Changelog.LATEST_VERSION}",
-            UiTheme.PillStyle.SECONDARY,
-            compact = true
-        ) {
-            showPage(Page.CHANGELOG)
-        }
-        root.addView(UiTheme.buttonRow(this, checkUpdatesBtn, changelogBtn, topMarginDp = 4))
-        updateCheckButtonUi()
+        permA11yHintBox = buildA11yRestrictedHintBox()
+        root.addView(permA11yHintBox, UiTheme.fullWidthLp(this, topMarginDp = 4))
+    }
+
+    private fun buildSettingsMiscPage() {
+        val root = makePageRoot(Page.SETTINGS_MISC)
+        addSubPageHeader(root, "Miscellaneous", backTarget = Page.SETTINGS)
+
+        val group = UiTheme.settingsGroup(this)
+        group.addView(
+            UiTheme.settingsRow(
+                this,
+                title = "View Tutorial",
+                subtitle = "Walk through LockIn's features and settings"
+            ) {
+                startTutorial()
+            }.root
+        )
+        group.addView(UiTheme.settingsDivider(this))
+        group.addView(
+            UiTheme.settingsRow(
+                this,
+                title = "Version",
+                subtitle = "LockIn ${AppUpdater.currentVersionName(this)}",
+                showChevron = false
+            ).root
+        )
+        root.addView(group)
     }
 
     // --- Page 9: Daily App & Website Timers Screen ---
@@ -1769,7 +2103,7 @@ class MainActivity : Activity() {
 
     private fun buildTimersPage() {
         val root = makePageRoot(Page.TIMERS)
-        addSubPageHeader(root, "App & Website Timers", backTarget = Page.SETTINGS)
+        addSubPageHeader(root, "App & Website Timers", backTarget = Page.SETTINGS_NOTIFICATIONS)
 
         timersLockNote = UiTheme.bodyText(this, "", secondary = true, sizeSp = 13f).apply {
             setPadding(dp(4), 0, dp(4), dp(12))
@@ -2297,10 +2631,12 @@ class MainActivity : Activity() {
                     if (Prefs.animationsEnabled(this)) {
                         pageHost.animate().alpha(0.35f).setDuration(100L).withEndAction {
                             UiTheme.applyFontTree(this, pageHost)
+                            updateRedirectButtons()
                             pageHost.animate().alpha(1f).setDuration(170L).start()
                         }.start()
                     } else {
                         UiTheme.applyFontTree(this, pageHost)
+                        updateRedirectButtons()
                     }
                 }
                 btn.typeface = if (f.boldAsset.isEmpty()) {
@@ -2360,13 +2696,20 @@ class MainActivity : Activity() {
     }
 
     private fun updateRedirectButtons() {
+        val hueOn = Prefs.hueShiftEnabled(this)
+        UiTheme.setSettingsRowValue(
+            this,
+            themeSettingRow,
+            if (hueOn) "Hue Shift" else UiTheme.hexOf(UiTheme.accent(this)),
+            accent = true
+        )
+        UiTheme.setSettingsRowValue(this, fontSettingRow, UiTheme.currentFont(this).label)
+
         val animOn = Prefs.animationsEnabled(this)
-        animationsBtn.text = if (animOn) "Animations: ON" else "Animations: OFF"
-        UiTheme.stylePill(this, animationsBtn, if (animOn) UiTheme.PillStyle.PRIMARY else UiTheme.PillStyle.SECONDARY)
+        UiTheme.setSettingsRowValue(this, animationsRow, if (animOn) "ON" else "OFF", accent = animOn)
 
         val on = Prefs.autoRedirectEnabled(this)
-        autoRedirectBtn.text = if (on) "Auto-redirect: ON" else "Auto-redirect: OFF"
-        UiTheme.stylePill(this, autoRedirectBtn, if (on) UiTheme.PillStyle.PRIMARY else UiTheme.PillStyle.SECONDARY)
+        UiTheme.setSettingsRowValue(this, autoRedirectRow, if (on) "ON" else "OFF", accent = on)
 
         val pkg = Prefs.resolveStudyAppPkg(this)
         val label = if (pkg != null) {
@@ -2374,33 +2717,37 @@ class MainActivity : Activity() {
         } else {
             "Not set"
         }
-        defaultStudyAppBtn.text = "Study App: $label"
+        UiTheme.setSettingsRowValue(this, defaultStudyAppRow, label, accent = pkg != null)
+
+        val apprCount = Prefs.approved(this).size
+        UiTheme.setSettingsRowValue(this, approvedRow, if (apprCount == 1) "1 app" else "$apprCount apps")
 
         val batchOn = Prefs.notifBatchingEnabled(this)
-        batchNotifBtn.text = if (batchOn) "Batch Notifs: ON" else "Batch Notifs: OFF"
-        UiTheme.stylePill(this, batchNotifBtn, if (batchOn) UiTheme.PillStyle.PRIMARY else UiTheme.PillStyle.SECONDARY)
+        UiTheme.setSettingsRowValue(this, batchNotifRow, if (batchOn) "ON" else "OFF", accent = batchOn)
 
         val graceOn = Prefs.graceTimerEnabled(this)
-        graceTimerBtn.text = if (graceOn) "Grace Timer: ON" else "Grace Timer: OFF"
-        UiTheme.stylePill(this, graceTimerBtn, if (graceOn) UiTheme.PillStyle.PRIMARY else UiTheme.PillStyle.SECONDARY)
+        UiTheme.setSettingsRowValue(this, graceTimerRow, if (graceOn) "ON" else "OFF", accent = graceOn)
 
         val cdOn = Prefs.countdownEnabled(this) && Prefs.countdownYmd(this) > 0
         val cdDays = Prefs.countdownDaysLeft(this)
-        examCountdownBtn.text = if (cdOn && cdDays != null) {
-            "Countdown: ${maxOf(0, cdDays)}d"
-        } else {
-            "Countdown: OFF"
-        }
-        UiTheme.stylePill(this, examCountdownBtn, if (cdOn) UiTheme.PillStyle.PRIMARY else UiTheme.PillStyle.SECONDARY)
+        UiTheme.setSettingsRowValue(
+            this,
+            examCountdownRow,
+            if (cdOn && cdDays != null) "${maxOf(0, cdDays)}d" else "OFF",
+            accent = cdOn
+        )
 
         val warnOn = Prefs.preSessionWarningEnabled(this)
-        preSessionWarnBtn.text = if (warnOn) "5m Warning: ON" else "5m Warning: OFF"
-        UiTheme.stylePill(this, preSessionWarnBtn, if (warnOn) UiTheme.PillStyle.PRIMARY else UiTheme.PillStyle.SECONDARY)
+        UiTheme.setSettingsRowValue(this, preSessionWarnRow, if (warnOn) "ON" else "OFF", accent = warnOn)
 
-        if (::timersSettingBtn.isInitialized) {
+        if (::timersSettingRow.isInitialized) {
             val timerCount = UsageTimers.appTimers(this).size + UsageTimers.websiteTimers(this).size
-            timersSettingBtn.text = if (timerCount > 0) "App & Website Timers ($timerCount)" else "App & Website Timers"
-            UiTheme.stylePill(this, timersSettingBtn, if (timerCount > 0) UiTheme.PillStyle.PRIMARY else UiTheme.PillStyle.SECONDARY)
+            UiTheme.setSettingsRowValue(
+                this,
+                timersSettingRow,
+                if (timerCount > 0) "$timerCount active" else "None",
+                accent = timerCount > 0
+            )
         }
     }
 
@@ -2749,19 +3096,26 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun perm(container: LinearLayout, label: String, ok: () -> Boolean, i: Intent) {
-        val b = UiTheme.pillButton(this, label, UiTheme.PillStyle.SECONDARY, compact = true) {
+    private fun perm(
+        container: LinearLayout,
+        label: String,
+        subtitle: String,
+        ok: () -> Boolean,
+        i: Intent,
+        addTopDivider: Boolean = true
+    ) {
+        if (addTopDivider) {
+            container.addView(UiTheme.settingsDivider(this))
+        }
+        val row = UiTheme.settingsRow(this, title = label, subtitle = subtitle) {
             try {
                 startActivity(i)
             } catch (_: Exception) {
                 Toast.makeText(this, "Open this setting manually from Android Settings", Toast.LENGTH_LONG).show()
             }
-        }.apply {
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            textAlignment = TextView.TEXT_ALIGNMENT_VIEW_START
         }
-        perms.add(PermItem(b, label, ok, i))
-        container.addView(b, UiTheme.fullWidthLp(this, topMarginDp = 10))
+        perms.add(PermItem(row, label, ok, i))
+        container.addView(row.root)
     }
 
     private fun buildPermissionGateOverlay() {
@@ -3166,12 +3520,13 @@ class MainActivity : Activity() {
         // Grey out Instant Focus if already on normal focus mode OR instant focus
         startInstantBtn.isEnabled = !instantActive && !inActiveFocus
         cancelInstantBtn.isEnabled = instantActive
-        restoreBackupBtn.isEnabled = editableNow
-        graceTimerBtn.isEnabled = editableNow
-        autoRedirectBtn.isEnabled = editableNow
-        defaultStudyAppBtn.isEnabled = editableNow
-        batchNotifBtn.isEnabled = editableNow
-        approvedBtn.isEnabled = editableNow
+        val lockedNow = !editableNow
+        UiTheme.setSettingsRowLocked(restoreBackupRow, lockedNow)
+        UiTheme.setSettingsRowLocked(graceTimerRow, lockedNow)
+        UiTheme.setSettingsRowLocked(autoRedirectRow, lockedNow)
+        UiTheme.setSettingsRowLocked(defaultStudyAppRow, lockedNow)
+        UiTheme.setSettingsRowLocked(batchNotifRow, lockedNow)
+        UiTheme.setSettingsRowLocked(approvedRow, lockedNow)
         allowlistModeBtn.isEnabled = editableNow
 
         when {
@@ -3290,14 +3645,20 @@ class MainActivity : Activity() {
             }
         }
 
-        // Settings -> Quick 2-Minute Break status
+        // Settings -> Quick Break status
+        val qbReady = inActiveFocus && Prefs.canUseQuickBreak(this)
         quickBreakStatusText.text = when {
             quickBreakActive -> "Quick break active — ${Prefs.quickBreakRemainingLabel(this)} remaining."
             !inActiveFocus -> "1 quick 2-minute break per hour, available during active focus sessions."
             Prefs.canUseQuickBreak(this) -> "1 quick 2-minute break available this hour. Requires answering 2 confirmation questions."
             else -> "Hourly quick break used. Available again in ${Prefs.quickBreakCooldownMinutes(this)}m."
         }
-        quickBreakBtn.isEnabled = inActiveFocus && Prefs.canUseQuickBreak(this)
+        UiTheme.setSettingsRowLocked(quickBreakRow, !qbReady)
+        when {
+            quickBreakActive -> UiTheme.setSettingsRowValue(this, quickBreakRow, "Active", warn = true)
+            qbReady -> UiTheme.setSettingsRowValue(this, quickBreakRow, "Available", accent = true)
+            else -> UiTheme.setSettingsRowValue(this, quickBreakRow, "Unavailable")
+        }
 
         // Available one-time Extra Breaks whose window includes right now
         val availableExtras = if (!vacation && !bypassActive && !extraBreakActive && !quickBreakActive && !instantActive) {
@@ -3432,9 +3793,28 @@ class MainActivity : Activity() {
                 allPermsOk = false
                 missingPerms.add(item)
             }
-            item.settingsBtn.text = (if (isOk) "OK  •  " else "FIX  •  ") + item.label
+            UiTheme.setSettingsRowValue(
+                this,
+                item.settingsRow,
+                if (isOk) "OK" else "FIX",
+                accent = isOk,
+                warn = !isOk
+            )
         }
-        permCard.visibility = if (allPermsOk) View.GONE else View.VISIBLE
+        val permVis = if (allPermsOk) View.GONE else View.VISIBLE
+        settingsPermCategoryRow.root.visibility = permVis
+        settingsPermCategoryDiv.visibility = permVis
+        if (!allPermsOk) {
+            val cnt = missingPerms.size
+            UiTheme.setSettingsRowSubtitle(
+                settingsPermCategoryRow,
+                if (cnt == 1) "1 permission needs attention" else "$cnt permissions need attention"
+            )
+            UiTheme.setSettingsRowValue(this, settingsPermCategoryRow, "FIX", warn = true)
+        }
+        if (::permAllOkNote.isInitialized) {
+            permAllOkNote.visibility = if (allPermsOk) View.VISIBLE else View.GONE
+        }
         if (::permA11yHintBox.isInitialized) {
             permA11yHintBox.visibility = if (accessOk()) View.GONE else View.VISIBLE
         }
@@ -3449,14 +3829,14 @@ class MainActivity : Activity() {
     }
 
     private fun updateCheckButtonUi() {
-        if (!::checkUpdatesBtn.isInitialized) return
+        if (!::checkUpdatesRow.isInitialized || checkingUpdates) return
         val avail = AppUpdater.latestAvailable
         if (avail != null) {
-            checkUpdatesBtn.text = "Update (${avail.tagName})"
-            UiTheme.stylePill(this, checkUpdatesBtn, UiTheme.PillStyle.PRIMARY)
+            UiTheme.setSettingsRowSubtitle(checkUpdatesRow, "New version available: ${avail.tagName}")
+            UiTheme.setSettingsRowValue(this, checkUpdatesRow, "Update", accent = true)
         } else {
-            checkUpdatesBtn.text = "Check for Updates"
-            UiTheme.stylePill(this, checkUpdatesBtn, UiTheme.PillStyle.SECONDARY)
+            UiTheme.setSettingsRowSubtitle(checkUpdatesRow, "Current: ${AppUpdater.currentVersionName(this)}")
+            UiTheme.setSettingsRowValue(this, checkUpdatesRow, "")
         }
     }
 

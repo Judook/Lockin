@@ -11,9 +11,34 @@ object Changelog {
         val notes: List<String>
     )
 
-    const val LATEST_VERSION = "v1.5.7.2"
+    const val LATEST_VERSION = "v1.6.1"
 
     val releases = listOf(
+        Release(
+            version = "v1.6.1",
+            headline = "Very Slowly Accelerating Distraction Point Loss",
+            notes = listOf(
+                "Unapproved distracting-app point loss now speeds up very slowly over the day (0.50 pts/min for 0–20m, 0.55 for 20–50m, 0.60 for 50–80m, 0.65 for 80–120m, and 0.70 pts/min beyond — still uncapped).",
+                "Short slips feel unchanged at -1 pt per 2 min, while extended distraction gradually costs points slightly faster."
+            )
+        ),
+        Release(
+            version = "v1.6",
+            headline = "Nested List Settings & Interactive Chat-Bubble Tutorial",
+            notes = listOf(
+                "Redesigned Settings into a clean, minimal nested list view: main Settings shows category rows (Appearance, Focus & Blocking, Notifications & Timers, Quick Break, Backup & Restore, Permissions, and Miscellaneous) with Check for Updates and Changelog at the bottom.",
+                "Tapping any Settings category opens a dedicated nested sub-page with clean list rows instead of button grids.",
+                "Added a minimal, human-written chat-bubble walkthrough on first launch (with an upfront Show me around / Skip prompt) that steps through LockIn's screens and settings, plus a View Tutorial option inside Miscellaneous."
+            )
+        ),
+        Release(
+            version = "v1.5.7.3",
+            headline = "Gradually Slowing Study Point Gain Over the Day",
+            notes = listOf(
+                "Approved study-app point gain now slows gently as you earn more points in a day (5m/pt for pts 1–10, 6m/pt for 11–20, 8m/pt for 21–30, 10m/pt for 31–40, and 12m/pt beyond — still uncapped).",
+                "Clean days still reach 100 normally in ~1h 50m of focused study, while recovering from point losses takes progressively more study time."
+            )
+        ),
         Release(
             version = "v1.5.7.2",
             headline = "Uncapped Asymmetric Study & Distraction Scoring",

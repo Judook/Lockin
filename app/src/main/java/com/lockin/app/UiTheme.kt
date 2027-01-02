@@ -227,6 +227,9 @@ object UiTheme {
             is ScoreCurveView -> {
                 view.invalidate()
             }
+            is TutorialOverlay -> {
+                view.syncAccent()
+            }
             is TextView -> {
                 if (view.getTag(R.id.tag_accent_text) == true) {
                     view.setTextColor(acc)
@@ -258,6 +261,156 @@ object UiTheme {
             setDuration(220L)
             setInterpolator(LayoutTransition.CHANGING, easeOutExpo())
         }
+    }
+
+
+    data class SettingsRowViews(
+        val root: LinearLayout,
+        val titleView: TextView,
+        val subtitleView: TextView,
+        val valueView: TextView,
+        val chevronView: TextView
+    )
+
+    /** Clean matte-dark grouped list container for nested Settings rows. */
+    fun settingsGroup(c: Context): LinearLayout =
+        LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardDrawable(c, SURFACE, STROKE_SOFT, 18)
+            clipToOutline = true
+            layoutTransition = smoothLayoutTransition(c)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(c, 16)
+            }
+        }
+
+    fun settingsDivider(c: Context): View =
+        View(c).apply {
+            setBackgroundColor(STROKE_SOFT)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                maxOf(1, dp(c, 1))
+            ).apply {
+                leftMargin = dp(c, 18)
+                rightMargin = dp(c, 18)
+            }
+        }
+
+    /** Minimal list-view Settings row: title + optional subtitle on left, value + chevron on right. */
+    fun settingsRow(
+        c: Context,
+        title: String,
+        subtitle: String = "",
+        valueText: String = "",
+        showChevron: Boolean = true,
+        valueAccent: Boolean = false,
+        onClick: (() -> Unit)? = null
+    ): SettingsRowViews {
+        val row = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(c, 18), dp(c, 15), dp(c, 16), dp(c, 15))
+            if (onClick != null) {
+                val mask = ColorDrawable(Color.WHITE)
+                background = RippleDrawable(ColorStateList.valueOf(0x18FFFFFF), null, mask)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val left = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = dp(c, 12)
+            }
+        }
+
+        val titleView = TextView(c).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.2f)
+            setTextColor(TEXT_PRIMARY)
+            tag = "bold"
+            typeface = typeface(c, true)
+        }
+
+        val subtitleView = TextView(c).apply {
+            text = subtitle
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.6f)
+            setTextColor(TEXT_SECONDARY)
+            typeface = typeface(c, false)
+            setLineSpacing(dp(c, 2).toFloat(), 1.04f)
+            setPadding(0, dp(c, 2), 0, 0)
+            visibility = if (subtitle.isEmpty()) View.GONE else View.VISIBLE
+        }
+
+        left.addView(titleView)
+        left.addView(subtitleView)
+
+        val valueView = TextView(c).apply {
+            text = valueText
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            tag = "bold"
+            typeface = typeface(c, true)
+            visibility = if (valueText.isEmpty()) View.GONE else View.VISIBLE
+        }
+
+        val chevronView = TextView(c).apply {
+            text = "›"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTextColor(TEXT_TERTIARY)
+            typeface = typeface(c, false)
+            setPadding(dp(c, 8), 0, 0, dp(c, 2))
+            visibility = if (showChevron) View.VISIBLE else View.GONE
+        }
+
+        row.addView(left)
+        row.addView(valueView)
+        row.addView(chevronView)
+
+        val views = SettingsRowViews(row, titleView, subtitleView, valueView, chevronView)
+        setSettingsRowValue(c, views, valueText, accent = valueAccent)
+        return views
+    }
+
+    fun setSettingsRowValue(
+        c: Context,
+        row: SettingsRowViews,
+        value: String,
+        accent: Boolean = false,
+        warn: Boolean = false
+    ) {
+        row.valueView.text = value
+        row.valueView.visibility = if (value.isEmpty()) View.GONE else View.VISIBLE
+        when {
+            warn -> {
+                row.valueView.setTag(R.id.tag_accent_text, false)
+                row.valueView.setTextColor(STATUS_WARN)
+            }
+            accent -> {
+                markAccentText(c, row.valueView)
+            }
+            else -> {
+                row.valueView.setTag(R.id.tag_accent_text, false)
+                row.valueView.setTextColor(TEXT_SECONDARY)
+            }
+        }
+    }
+
+    fun setSettingsRowSubtitle(row: SettingsRowViews, subtitle: String) {
+        row.subtitleView.text = subtitle
+        row.subtitleView.visibility = if (subtitle.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    fun setSettingsRowLocked(row: SettingsRowViews, locked: Boolean) {
+        row.root.alpha = if (locked) 0.48f else 1f
     }
 
     fun cardDrawable(c: Context, bg: Int = SURFACE, stroke: Int = STROKE_SOFT, radiusDp: Int = 22): GradientDrawable =

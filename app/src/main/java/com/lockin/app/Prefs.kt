@@ -550,6 +550,10 @@ object Prefs {
     }
 
     fun permissionsEverCompleted(c: Context): Boolean = sp(c).getBoolean("perms_ever_completed", false)
+    fun tutorialPrompted(c: Context): Boolean = sp(c).getBoolean("tutorial_prompted", false)
+    fun setTutorialPrompted(c: Context, done: Boolean) {
+        sp(c).edit().putBoolean("tutorial_prompted", done).apply()
+    }
 
     fun setPermissionsEverCompleted(c: Context, completed: Boolean) {
         sp(c).edit().putBoolean("perms_ever_completed", completed).apply()

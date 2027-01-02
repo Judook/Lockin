@@ -45,10 +45,62 @@ object Discipline {
         fun hasActivity(): Boolean =
             sessions > 0 || approvedMin > 0 || instantStudyMin > 0 || bypasses > 0 || quickBreaks > 0 || earlyLocks > 0 || savedBreakMin > 0 || savedBreakSec > 0 || blocks > 0
 
+        private fun approvedStudyPoints(min: Int): Int {
+            if (min <= 0) return 0
+            var rem = min
+            var pts = 0
+            val t1 = minOf(rem, 50)   // Pts 1..10:  5 min/pt
+            pts += t1 / 5
+            rem -= t1
+            if (rem <= 0) return pts
+            val t2 = minOf(rem, 60)   // Pts 11..20: 6 min/pt (110m reaches 80 -> 100 normally)
+            pts += t2 / 6
+            rem -= t2
+            if (rem <= 0) return pts
+            val t3 = minOf(rem, 80)   // Pts 21..30: 8 min/pt (slower recovery after losses)
+            pts += t3 / 8
+            rem -= t3
+            if (rem <= 0) return pts
+            val t4 = minOf(rem, 100)  // Pts 31..40: 10 min/pt
+            pts += t4 / 10
+            rem -= t4
+            if (rem <= 0) return pts
+            pts += rem / 12           // Pts 41+:    12 min/pt (uncapped)
+            return pts
+        }
+
+        private fun unapprovedPenaltyPoints(min: Int): Int {
+            if (min <= 0) return 0
+            var rem = min
+            var hundredths = 0
+            val t1 = minOf(rem, 20)   // 0..20m:   0.50 pts/min (2.00 min/pt)
+            hundredths += t1 * 50
+            rem -= t1
+            if (rem > 0) {
+                val t2 = minOf(rem, 30) // 20..50m:  0.55 pts/min (~1.82 min/pt)
+                hundredths += t2 * 55
+                rem -= t2
+            }
+            if (rem > 0) {
+                val t3 = minOf(rem, 30) // 50..80m:  0.60 pts/min (~1.67 min/pt)
+                hundredths += t3 * 60
+                rem -= t3
+            }
+            if (rem > 0) {
+                val t4 = minOf(rem, 40) // 80..120m: 0.65 pts/min (~1.54 min/pt)
+                hundredths += t4 * 65
+                rem -= t4
+            }
+            if (rem > 0) {
+                hundredths += rem * 70  // 120m+:    0.70 pts/min (~1.43 min/pt, uncapped)
+            }
+            return hundredths / 100
+        }
+
         fun score(): Int {
             var s = 80
-            // Focused study time: +1 pt per 5 min of approved study apps (uncapped; final score clamps 0..100)
-            s += approvedMin / 5
+            // Focused study time: uncapped with gentle diminishing speed over the day
+            s += approvedStudyPoints(approvedMin)
             // Combined extra-effort pool (cap +15/day):
             //  - Saved breaks / End Break Early (+1 pt per 4 min, half-up rounded, 30m max per break)
             //  - Instant Focus with active approved app outside scheduled sessions (+1 pt per 6 min, max +8/day)
@@ -65,8 +117,8 @@ object Discipline {
             s -= effectiveBypassPenalty
             s -= quickBreaks * 4
             s -= minOf(18, (blocks * 3) / 2)
-            // Unapproved / distracting apps: -1 pt per 2 min (uncapped; 2.5x faster than study gain)
-            s -= unapprovedMin / 2
+            // Unapproved / distracting apps: starts at -1 pt per 2 min and speeds up very slowly over the day (uncapped)
+            s -= unapprovedPenaltyPoints(unapprovedMin)
             return s.coerceIn(0, 100)
         }
     }
