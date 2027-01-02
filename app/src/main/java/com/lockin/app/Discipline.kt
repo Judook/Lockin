@@ -491,6 +491,7 @@ object Discipline {
         updateToday(c) { o -> o.put("ws", o.optInt("ws", 0) + 1) }
     }
 
+    @Synchronized
     private fun flushForegroundTime(c: Context, force: Boolean = false) {
         val now = System.currentTimeMillis()
         if (!force && now - lastFlushMs < 30000L && pendingApMs < 60000L && pendingUnMs < 60000L && pendingInstantMs < 60000L) return
@@ -724,7 +725,7 @@ object Discipline {
             // Instant Focus outside scheduled sessions earns extra credit ONLY while actively using an approved study app (screen on)
             if (Prefs.isInstantSessionActive(c) && !Prefs.isQuickBreakActive(c)) {
                 trackForegroundApp(c, dt, countInstantExtra = true)
-            } else if (Prefs.isEarlySessionActive(c)) {
+            } else if (Prefs.isEarlySessionActive(c) && Prefs.inSession(c)) {
                 trackForegroundApp(c, dt, countInstantExtra = false)
             } else {
                 flushForegroundTime(c, force = false)
@@ -738,6 +739,7 @@ object Discipline {
         }
     }
 
+    @Synchronized
     private fun trackForegroundApp(c: Context, dt: Long, countInstantExtra: Boolean = false) {
         if (dt <= 0L) return
         val screenOn = (c.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive

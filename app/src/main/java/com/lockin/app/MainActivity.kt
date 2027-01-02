@@ -3710,6 +3710,7 @@ class MainActivity : Activity() {
         // Home Stats + Compact 7-Day Consistency Strip + Daily Score Curve + Recent Event Log Preview
         if (inActiveFocus) {
             extraBreakActionsBox.visibility = View.GONE
+            lastExtraBreakSig = ""
         }
         renderConsistencyStrip()
         homeStatsText.text = if (inActiveFocus) {

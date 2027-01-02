@@ -11,9 +11,18 @@ object Changelog {
         val notes: List<String>
     )
 
-    const val LATEST_VERSION = "v1.6.2.1"
+    const val LATEST_VERSION = "v1.6.2.2"
 
     val releases = listOf(
+        Release(
+            version = "v1.6.2.2",
+            headline = "Fixed Stuck Score Tracking & General Bug Fixes",
+            notes = listOf(
+                "Fixed foreground app tracking getting stuck on empty/overlay windows after service reconnects, popups, or tablet split-screen by syncing the live visible app on every 1.5s accessibility sweep and content event.",
+                "Fixed early-started sessions continuing to track foreground apps during Quick Breaks or Emergency Bypasses.",
+                "Synchronized pending study/distraction minute counters across background and UI threads, and reset the Extra Break banner cache when leaving Focus Mode."
+            )
+        ),
         Release(
             version = "v1.6.2.1",
             headline = "Build Fix for Changelog Quote Escaping",

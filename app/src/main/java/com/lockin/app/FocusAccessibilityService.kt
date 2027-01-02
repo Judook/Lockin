@@ -10,6 +10,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import java.util.ArrayDeque
 
 /**
@@ -169,6 +170,7 @@ class FocusAccessibilityService : AccessibilityService() {
                     LockInTileService.requestUpdate(this@FocusAccessibilityService)
                 }
 
+                try { syncActiveForegroundApp() } catch (_: Exception) { }
                 try { Discipline.tick(this@FocusAccessibilityService) } catch (_: Exception) { }
 
                 val inFocus = Prefs.inSession(this@FocusAccessibilityService)
@@ -219,6 +221,12 @@ class FocusAccessibilityService : AccessibilityService() {
         if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             if (pkg.isNotEmpty()) Discipline.setFg(pkg)
             refreshCaches()
+        } else if (
+            (e.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+                e.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) &&
+            pkg.isNotEmpty() && pkg != packageName && pkg != "com.android.systemui" && pkg !in safePkgsCache
+        ) {
+            Discipline.setFg(pkg)
         }
         if (pkg == "com.android.systemui") return
         if (BlockActivity.isVisible) return
@@ -248,6 +256,48 @@ class FocusAccessibilityService : AccessibilityService() {
             }
             scanAllWindows(inSession = inFocus, trackWebTimers = false)
         } catch (_: Exception) { }
+    }
+
+    /** Keeps Discipline foreground tracking synced even after service reconnects, popups, or tablet split-screen. */
+    private fun syncActiveForegroundApp() {
+        val visibleApps = ArrayList<String>()
+        try {
+            val winList = windows
+            if (winList != null) {
+                for (w in winList) {
+                    if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                    val pkg = w.root?.packageName?.toString() ?: continue
+                    if (pkg.isEmpty() || pkg == "com.android.systemui" ||
+                        pkg.contains("inputmethod") || pkg.contains("keyboard")
+                    ) continue
+                    if (pkg !in visibleApps) visibleApps.add(pkg)
+                }
+            }
+        } catch (_: Exception) { }
+
+        if (visibleApps.isEmpty()) {
+            try {
+                val activePkg = rootInActiveWindow?.packageName?.toString() ?: ""
+                if (activePkg.isNotEmpty() && activePkg != "com.android.systemui" &&
+                    !activePkg.contains("inputmethod") && !activePkg.contains("keyboard")
+                ) {
+                    visibleApps.add(activePkg)
+                }
+            } catch (_: Exception) { }
+        }
+
+        if (visibleApps.isEmpty()) return
+
+        val nonSafe = visibleApps.filter { it !in safePkgsCache }
+        if (nonSafe.isEmpty()) {
+            Discipline.setFg(visibleApps.first())
+            return
+        }
+
+        val approvedSet = Prefs.approved(this)
+        val studyPkg = Prefs.resolveStudyAppPkg(this)
+        val approvedVisible = nonSafe.firstOrNull { it in approvedSet || (studyPkg != null && it == studyPkg) }
+        Discipline.setFg(approvedVisible ?: nonSafe.first())
     }
 
     private fun refreshBrowserPackages() {
