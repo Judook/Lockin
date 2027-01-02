@@ -11,9 +11,16 @@ object Changelog {
         val notes: List<String>
     )
 
-    const val LATEST_VERSION = "v1.6.2"
+    const val LATEST_VERSION = "v1.6.2.1"
 
     val releases = listOf(
+        Release(
+            version = "v1.6.2.1",
+            headline = "Build Fix for Changelog Quote Escaping",
+            notes = listOf(
+                "Fixed an unescaped quote in Changelog.kt that caused Kotlin compilation to fail in v1.6.2."
+            )
+        ),
         Release(
             version = "v1.6.2",
             headline = "Distraction-Free Single-Screen Focus Mode",
@@ -28,7 +35,7 @@ object Changelog {
             headline = "Penalty for Incorrect Bypass & Quick-Break Answers",
             notes = listOf(
                 "Answering any confirmation question incorrectly during an Emergency Bypass (30m/12h) or Quick 2-Minute Break now deducts -7 discipline points and logs the deduction.",
-                "Explicitly tapping "Stay Locked In" remains completely penalty-free."
+                "Explicitly tapping \"Stay Locked In\" remains completely penalty-free."
             )
         ),
         Release(
